@@ -1,0 +1,8 @@
+data/
+*.parquet
+*.csv
+spark-warehouse/
+metastore_db/
+.ipynb_checkpoints/
+venv/
+__pycache__/
