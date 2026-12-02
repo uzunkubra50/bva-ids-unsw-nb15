@@ -193,7 +193,7 @@ st.markdown(
             <span class="pill pill-gray" style="margin-left:8px;">{aktif_sahip[1]}</span>
         </div>
         <div style="display:flex;align-items:center;gap:10px;font-size:0.84rem;">
-            <span class="pill pill-green">● Açık Tema (Tahta Uyumlu)</span>
+            <span class="pill pill-green">● UNSW-NB15</span>
             <span style="color:#374151;font-weight:600;">{aktif_sahip[0]}</span>
         </div>
     </div>

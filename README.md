@@ -17,10 +17,12 @@ Grubumuz 4 kişiden oluşmaktadır (5. rol olan mimari/performans görevleri den
 
 | Ad Soyad | Öğrenci No | Rol | Git Dalı (Branch) | Sorumlu Olduğu Dosyalar |
 | :--- | :--- | :--- | :--- | :--- |
-| **Kübra Uzun** | 233311053 | Veri ve Özellik Mühendisliği | `kubra-veri` | `notebooks/01_veri_hazirlama.ipynb` |
-| **Fetih Çakmak** | 233311050 | Spark Analizi | `fetih-spark` | `notebooks/02_spark_analiz.ipynb`, `docs/` (kurulum notları) |
-| **Ali Hüseyinoğlu** | 233311068 | Makine Öğrenmesi | `ali-model` | `notebooks/03_model.ipynb`, `requirements.txt` |
-| **Burhan Taş** | 223311046 | Mimari ve Performans | `burhan-mimari` | `notebooks/04_mimari_performans.ipynb`, `docs/` (mimari şema & rapor) |
+| **Kübra Uzun** | 233311053 | Veri ve Özellik Mühendisliği | `kubra-veri` | `notebooks/01_veri_hazirlama.ipynb`, `app/sections/sec1_veri_kubra.py` |
+| **Fetih Çakmak** | 233311050 | Spark Analizi | `fetih-spark` | `notebooks/02_spark_analiz.ipynb`, `app/sections/sec2_spark_fetih.py`, `docs/` |
+| **Ali Hüseyinoğlu** | 233311068 | Makine Öğrenmesi | `ali-model` | `notebooks/03_model.ipynb`, `app/sections/sec3_model_ali.py`, `requirements.txt` |
+| **Burhan Taş** | 223311046 | Mimari ve Performans | `burhan-mimari` | `notebooks/04_mimari_performans.ipynb`, `app/sections/sec4_mimari_burhan.py`, `docs/` |
+
+> **Ortak Sunum Arayüzü Hazır (`app/dashboard.py`):** 4 sekmeli açık tema Streamlit arayüzünün iskeleti ve 1. sekme (Kübra) hazırlandı. `main` dalını çektikten sonra yeni bir arayüz kurmayın; herkes kendi sonuçlarını (`docs/results/*.csv` ve `docs/figures/*.png`) yukarıdaki kendi `app/sections/secX_*.py` dosyasına eklesin. Çalıştırmak için: `streamlit run app/dashboard.py`. Yapay zekâ asistanları için ayrıntılı kurallar `AGENTS.md` dosyasındadır.
 
 ---
 
