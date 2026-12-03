@@ -60,8 +60,8 @@ def render(proje: Path):
         "100k / 1M / 5M ölçeklenmesi ve güvenlik odaklı özelliklerin çıkarılması."
     )
 
-    # --- 2 Sutunlu Asimetrik Govde (1. tasarim gibi: Sol ~2.3, Sag ~1) ---
-    sol, sag = st.columns([2.3, 1], gap="large")
+    # --- 2 Sutunlu Asimetrik Govde (1. tasarim gibi: Sol ~2.5, Sag ~1) ---
+    sol, sag = st.columns([2.5, 1], gap="medium")
 
     with sol:
         # 1) Veri Hatti Topolojisi (2. tasarimdan acik tema uyarlamasi)
@@ -238,7 +238,7 @@ def render(proje: Path):
                 <div style="font-size:0.78rem;font-weight:700;color:#4B5563;letter-spacing:0.04em;margin-bottom:10px;">
                     EKİBE TESLİM ÇIKTILARI
                 </div>
-                <div class="timeline-row"><span>Fetih (Spark)</span><span class="pill pill-gray">unsw_nb15_features</span></div>
+                <div class="timeline-row"><span>Fetih (Spark)</span><span class="pill pill-gray">features.parquet</span></div>
                 <div class="timeline-row"><span>Ali (ML)</span><span class="pill pill-gray">100k / 1M / 5M</span></div>
                 <div class="timeline-row"><span>Burhan (Mimari)</span><span class="pill pill-gray">csv_vs_parquet</span></div>
             </div>

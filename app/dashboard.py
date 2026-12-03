@@ -63,15 +63,18 @@ st.markdown(
         display: flex;
         justify-content: space-between;
         align-items: center;
-        font-size: 0.82rem;
+        flex-wrap: wrap;
+        gap: 4px;
+        font-size: 0.78rem;
         color: #4B5563;
         font-weight: 600;
     }
     .bva-kpi-val {
-        font-size: 1.65rem;
+        font-size: clamp(1.1rem, 1.45vw, 1.45rem);
         font-weight: 700;
         color: #111827;
         margin: 6px 0 2px 0;
+        white-space: nowrap;
     }
     .bva-kpi-sub { font-size: 0.78rem; color: #6B7280; }
     .pill {
@@ -109,12 +112,14 @@ st.markdown(
         display: flex;
         justify-content: space-between;
         align-items: center;
+        flex-wrap: wrap;
+        gap: 6px;
         padding: 8px 10px;
         border-radius: 8px;
         background: #F9FAFB;
         border: 1px solid #F3F4F6;
         margin-bottom: 6px;
-        font-size: 0.84rem;
+        font-size: 0.82rem;
     }
     .footer-bar {
         margin-top: 2rem;
