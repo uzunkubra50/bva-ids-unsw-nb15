@@ -1,0 +1,2 @@
+yontem,TP,FP,FN,TN,precision,recall,f1
+Kural (1 dk pencere),5274,4876,43407,946443,0.5196,0.1083,0.1793
