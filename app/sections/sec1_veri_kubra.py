@@ -1,17 +1,23 @@
 """Bolum 1: Veri ve Ozellik Muhendisligi — Kubra Uzun (233311053).
 
-Sunum modu: 8 adim + ek. Her adim ayni iskeleti izler:
-    ADIM n / 8  ->  baslik  ->  Sorun · Ne yaptim · Sonuc seridi  ->  buyuk sayilar
-    ->  canli demo  ->  "Spark kodu" acilir kutusu (notebook'taki gercek kod).
-Tum sayilar notebooks/01_veri_hazirlama.ipynb ciktilarindan (docs/results) ve
-data/ altindaki gercek dosyalardan okunur.
+Sunum modu (~5 dk): 8 adim + ek. Her adim ayni iskeleti izler:
+    VERI HAZIRLAMA > Adim n / 8 > ad
+    baslik
+    SAYILARLA SONUC: KPI kartlari (adimin ana sonucu yesil kartta)
+    sol: SORUN | NE YAPTIM + ana gorsel karti    sag: veri hatti adim listesi, NEDEN? karti, Spark kodu
+Klavye: <- / -> (sunum kumandasinin PageUp / PageDown tuslari da) adim degistirir.
+Tum sayilar docs/results/*.csv (notebook ciktilari) ve data/ altindaki gercek dosyalardan
+hesaplanir; hesaplanamayan sayi tahmin edilmez, "henüz hesaplanmadı" yazilir.
 """
 from pathlib import Path
+import html
+import threading
 import time
 
 import altair as alt
 import pandas as pd
 import streamlit as st
+import streamlit.components.v1 as components
 
 ADIMLAR = [
     "1 · Problem",
@@ -26,68 +32,294 @@ ADIMLAR = [
 ]
 SINIF_SIRASI = ["Normal", "Exploits", "Generic", "Fuzzers", "Reconnaissance",
                 "DoS", "Analysis", "Backdoors", "Shellcode", "Worms"]
-YESIL, KIRMIZI, GRI, TURUNCU, MAVI = "#2E6F40", "#B42318", "#9CA3AF", "#DD8452", "#1F4E79"
+VURGU, GRI, ACIK = "#2E6F40", "#9CA3AF", "#E5E7EB"   # tek vurgu rengi: tema yesili
+KRITIK = ["srcip", "sport", "dstip", "dsport", "proto", "state", "dur", "label"]
+KOL_SINIF = {"srcip": "ip", "dstip": "ip", "sport": "port", "dsport": "port", "label": "etiket"}
+KOL_TR = {"srcip": "kaynak IP", "sport": "kaynak port", "dstip": "hedef IP", "dsport": "hedef port",
+          "proto": "protokol", "state": "bağlantı durumu", "dur": "süre (sn)", "label": "saldırı mı?"}
+SINIF_TR = {
+    "Normal": ("Normal trafik", "Saldırı değil."),
+    "Exploits": ("Açık istismarı", "Bilinen bir yazılım açığını kullanır."),
+    "Generic": ("Genel şifre saldırısı", "Şifreleme yöntemine, anahtarı bilmeden saldırır."),
+    "Fuzzers": ("Rastgele veri deneme", "Bozuk veya rastgele veri gönderip açık arar."),
+    "Reconnaissance": ("Keşif", "Saldırmadan önce hangi kapıların açık olduğunu öğrenir."),
+    "DoS": ("Hizmet engelleme", "Sunucuyu istek yağmuruna tutup çalışamaz hale getirir."),
+    "Analysis": ("Analiz saldırıları", "Port tarama, web ve spam yoluyla sistemi kurcalar."),
+    "Backdoors": ("Arka kapı", "Sisteme sonradan gizlice girmek için açık bir kapı bırakır."),
+    "Shellcode": ("Zararlı kod", "Açıktan içeri küçük bir komut kodu sokar."),
+    "Worms": ("Solucan", "Kendini kopyalayıp başka bilgisayarlara yayılır."),
+}
+# ozellik -> (Turkce ad, nasil hesaplandi, neye bakiyor); secenek sirasi grafikteki dugmelerle ayni
+OZELLIK_TR = {
+    "byte_orani": ("Giden / gelen oranı", "gönderilen bayt / (alınan bayt + 1)",
+                   "Yüksekse: çok gönderilmiş, az cevap alınmış."),
+    "src_baglanti_1dk": ("Dakikadaki bağlantı sayısı", "aynı kaynak IP'nin 1 dakikadaki bağlantıları",
+                         "Yüksekse: kısa sürede istek yağmuru (DoS işareti)."),
+    "paket_basi_byte": ("Ortalama paket büyüklüğü", "toplam bayt / toplam paket",
+                        "Alışılmadık küçük ya da büyük paketleri gösterir."),
+    "src_farkli_port_1dk": ("Dakikada denenen farklı port", "aynı kaynak IP'nin 1 dakikada gittiği farklı hedef port",
+                            "Port taramasını (açık kapı aramayı) görmek için üretildi."),
+}
+YOK = "henüz hesaplanmadı"
 # Vega eksen etiketlerinde Turkce binlik ayraci (1.959.771)
 TR_EKSEN = "replace(format(datum.value, ',d'), regexp(',', 'g'), '.')"
 
 CSS = """
 <style>
-/* sunum: Streamlit'in Deploy / menu dugmeleri gorunmesin, ust bosluk azalsin */
+/* ---- sunum zemini: beyaz arka plan, siyah yazi, tek vurgu rengi ---- */
+.stApp { background:#FFFFFF !important; }
 [data-testid="stAppDeployButton"], [data-testid="stMainMenu"] { display:none !important; }
-.block-container { padding-top: 3.6rem !important; }
+.block-container { padding-top: 3.2rem !important; padding-bottom: 1rem !important;
+                   padding-left: 2.2rem !important; padding-right: 2.2rem !important; }
+.bva-topbar { margin-bottom: 6px !important; padding: 8px 18px !important; }
+.footer-bar { margin-top: .5rem !important; font-size: 16px !important; }
 
-.k-eyebrow { font-size:.82rem; font-weight:800; letter-spacing:.08em; color:#2E6F40; margin:.2rem 0 .1rem 0; }
-.k-hero { font-size: 1.95rem; font-weight: 800; color:#111827; margin: 0 0 .2rem 0; line-height:1.25; }
-.k-sub  { font-size: 1.08rem; color:#4B5563; margin-bottom: .9rem; }
+/* projeksiyon: govde en az 20px */
+.stMain [data-testid="stMarkdownContainer"] p,
+.stMain [data-testid="stMarkdownContainer"] li { font-size: 20px; }
+.stMain [data-testid="stExpander"] summary p,
+.stMain .stTabs [data-baseweb="tab"] p { font-size: 20px !important; }
+.stMain .stButton button p { font-size: 20px; }
+.stMain [data-testid="stButtonGroup"] button p { font-size: 18px !important; }
+.stMain .stTabs [data-baseweb="tab-list"] { gap: 18px; }
 
-/* Sorun -> Ne yaptim -> Sonuc seridi */
-.k-sys { display:grid; grid-template-columns: 1fr auto 1fr auto 1fr; gap:8px; align-items:stretch; margin:.2rem 0 1rem 0; }
-.k-s { background:#FFFFFF; border:1px solid #E5E7EB; border-radius:12px; padding:10px 14px; font-size:.98rem; color:#111827; line-height:1.4; }
-.k-s .h { font-size:.74rem; font-weight:800; letter-spacing:.08em; margin-bottom:4px; }
-.k-s.sorun { border-left:5px solid #B42318; } .k-s.sorun .h { color:#B42318; }
-.k-s.yontem { border-left:5px solid #1F4E79; } .k-s.yontem .h { color:#1F4E79; }
-.k-s.sonuc { border-left:5px solid #2E6F40; background:#F0FDF4; } .k-s.sonuc .h { color:#2E6F40; }
-.k-s code { font-size:.86rem; }
-.k-sys .ok { align-self:center; color:#9CA3AF; font-size:1.4rem; font-weight:700; }
-@media (max-width: 1000px) { .k-sys { grid-template-columns: 1fr; } .k-sys .ok { display:none; } }
+/* ust bolum: yol (breadcrumb) + baslik */
+.k-crumb { font-size:16px; font-weight:600; color:#6B7280; margin:4px 0 4px 0; }
+.k-crumb b { color:#2E6F40; font-weight:800; letter-spacing:.04em; }
+.k-crumb span { margin:0 8px; color:#D1D5DB; }
+.k-hero { font-size: 38px; font-weight: 800; color:#111827; margin: 0; line-height:1.18; }
 
-.k-big { background:#FFFFFF; border:1px solid #E5E7EB; border-radius:14px; padding:14px 16px; height:100%; }
-.k-big .lbl { font-size:.9rem; color:#4B5563; font-weight:600; }
-.k-big .num { font-size:clamp(1.3rem, 1.8vw, 2.0rem); font-weight:800; color:#111827; line-height:1.2; margin:.25rem 0; white-space:nowrap; }
-.k-big .num.g { color:#2E6F40; } .k-big .num.r { color:#B42318; } .k-big .num.b { color:#1F4E79; }
-.k-big .cap { font-size:.85rem; color:#6B7280; min-height:1.2em; }
+/* kartlar: beyaz, ince kenar, yumusak golge */
+.k-kart, [class*="st-key-k_kart"] { background:#FFFFFF; border:1px solid #E5E7EB !important; border-radius:16px !important;
+          box-shadow:0 1px 3px rgba(16,24,40,.06); }
+[class*="st-key-k_kart"] { padding:16px 20px !important; }
 
-.k-flow { display:flex; align-items:stretch; gap:6px; flex-wrap:nowrap; overflow-x:auto; margin:.6rem 0 1rem 0; }
-.k-flow .ar { align-self:center; color:#9CA3AF; font-weight:700; }
-.k-node { flex:1 1 0; min-width:0; background:#F0FDF4; border:1.5px solid #2E6F40; border-radius:10px; padding:8px 8px; font-weight:700; font-size:.9rem; text-align:center; }
-.k-node .n { display:block; font-size:.7rem; font-weight:800; color:#2E6F40; letter-spacing:.06em; }
-.k-node .d { display:block; font-weight:500; font-size:.78rem; color:#4B5563; }
-.k-node.gray { background:#F9FAFB; border-color:#D1D5DB; }
-.k-node.gray .n { color:#6B7280; }
+/* SORUN | NE YAPTIM */
+.k-sys { display:grid; grid-template-columns: 1fr 1fr; gap:14px; margin-bottom:6px; }
+.k-s { display:flex; gap:14px; align-items:flex-start; background:#FFFFFF; border:1px solid #E5E7EB;
+       border-radius:16px; padding:14px 18px; font-size:20px; color:#111827; line-height:1.4; }
+.k-s .ic { flex:0 0 34px; height:34px; border-radius:50%; display:flex; align-items:center; justify-content:center;
+           font-weight:800; font-size:19px; background:#F3F4F6; color:#111827; }
+.k-s .h { font-size:15px; font-weight:800; letter-spacing:.08em; margin-bottom:2px; color:#4B5563; }
+.k-s.s2 { background:#F0FDF4; border-color:#B7E1C1; }
+.k-s.s2 .ic { background:#2E6F40; color:#FFFFFF; } .k-s.s2 .h { color:#2E6F40; }
+.k-s code, .k-neden code, .k-tbl code { font-size:.86em; color:#111827; background:#F3F4F6; }
 
-.k-tag { display:inline-block; padding:3px 10px; border-radius:999px; font-size:.88rem; font-weight:700; margin:2px 4px 2px 0; }
-.k-tag.bad { background:#FEE2E2; color:#991B1B; font-family:ui-monospace,Consolas,monospace; }
-.k-tag.ok  { background:#E8F5E9; color:#1B5E20; }
-.k-win { background:#F0FDF4; border:2px solid #2E6F40; border-radius:14px; padding:14px 18px; font-size:1.2rem; font-weight:800; color:#14532D; margin:.4rem 0; }
-.k-note { background:#F9FAFB; border:1px solid #E5E7EB; border-radius:12px; padding:12px 16px; font-size:.98rem; color:#111827; line-height:1.5; }
+/* NEDEN? karti */
+.k-neden { background:#FFFFFF; border:1px solid #E5E7EB; border-radius:16px; padding:16px 20px; margin-bottom:6px;
+           box-shadow:0 1px 3px rgba(16,24,40,.06); font-size:20px; line-height:1.45; color:#111827; }
+.k-neden .h { display:flex; align-items:center; gap:10px; font-size:15px; font-weight:800; letter-spacing:.08em; color:#2E6F40; }
+.k-neden .h i { font-style:normal; width:28px; height:28px; border-radius:50%; background:#2E6F40; color:#FFF;
+                display:flex; align-items:center; justify-content:center; font-size:17px; letter-spacing:0; }
+.k-neden .q { font-weight:800; margin:8px 0 4px 0; }
 
-/* once / sonra tablosu */
-.k-tbl { width:100%; border-collapse:separate; border-spacing:0; background:#FFFFFF; border:1px solid #E5E7EB; border-radius:12px; overflow:hidden; font-size:.98rem; }
-.k-tbl th { background:#F9FAFB; text-align:left; padding:9px 14px; font-size:.82rem; color:#4B5563; font-weight:700; border-bottom:1px solid #E5E7EB; }
-.k-tbl td { padding:9px 14px; border-bottom:1px solid #F3F4F6; color:#111827; }
-.k-tbl tr:last-child td { border-bottom:none; }
-.k-tbl td.num { text-align:right; font-variant-numeric: tabular-nums; font-weight:700; white-space:nowrap; }
-.k-tbl td.r { color:#B42318; } .k-tbl td.g { color:#2E6F40; }
-.k-tbl td.how { color:#4B5563; font-size:.9rem; }
+/* SAYILARLA SONUC: KPI kartlari */
+.k-nums { margin:18px 0 10px 0; }
+.k-nums .h { font-size:15px; font-weight:800; letter-spacing:.08em; color:#111827; margin:0 0 8px 0; }
+.k-nums .h span { font-weight:500; letter-spacing:0; color:#9CA3AF; margin-left:10px; font-size:15px; }
+.k-nums .g { display:grid; gap:14px; }
+.k-nums .c { background:#FFFFFF; border:1px solid #E5E7EB; border-radius:16px; padding:14px 18px; min-width:0;
+             box-shadow:0 1px 3px rgba(16,24,40,.06); }
+.k-nums .c.on { background:#F0FDF4; border:1.5px solid #2E6F40; }
+.k-nums .l { font-size:18px; font-weight:600; color:#4B5563; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.k-nums .v { font-size:clamp(24px, 1.9vw, 34px); font-weight:800; color:#111827; line-height:1.2; white-space:nowrap;
+             margin-top:4px; }
+.k-nums .c.on .v { color:#14532D; }
+.k-nums .v.yok { font-size:18px; font-weight:600; color:#9CA3AF; font-style:italic; padding-top:8px; }
+.k-nums .s { font-size:16px; color:#6B7280; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-top:2px; }
+
+/* sag panel: veri hatti adimlari (ilerleme) */
+.k-rail { background:#FFFFFF; border:1px solid #E5E7EB; border-radius:16px; padding:14px 14px 10px 14px;
+          box-shadow:0 1px 3px rgba(16,24,40,.06); }
+.k-rail .hd { display:flex; justify-content:space-between; align-items:baseline; font-size:19px; font-weight:800;
+              color:#111827; padding:0 4px; }
+.k-rail .hd b { font-size:16px; color:#2E6F40; background:#F0FDF4; border-radius:999px; padding:2px 10px; }
+.k-rail .bar { height:7px; border-radius:4px; background:#E5E7EB; margin:10px 4px 10px 4px; overflow:hidden; }
+.k-rail .bar i { display:block; height:100%; background:#2E6F40; border-radius:4px; }
+.k-rail .r { display:flex; align-items:center; gap:12px; padding:5px 10px; border-radius:10px; font-size:18px;
+             color:#111827; border:1px solid transparent; margin-bottom:3px; }
+.k-rail .r .ic { flex:0 0 24px; height:24px; border-radius:50%; border:2px solid #D1D5DB; display:flex;
+                 align-items:center; justify-content:center; font-size:14px; font-weight:800; box-sizing:border-box; }
+.k-rail .r .ad { flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.k-rail .r .t { font-size:16px; color:#6B7280; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.k-rail .r.bitti .ic { background:#2E6F40; border-color:#2E6F40; color:#FFFFFF; }
+.k-rail .r.bitti .ad { color:#4B5563; }
+.k-rail .r.simdi { background:#F0FDF4; border-color:#2E6F40; font-weight:800; }
+.k-rail .r.simdi .ic { border-color:#2E6F40; border-width:3px; border-top-color:#B7E1C1; }
+.k-rail .r.sonra { color:#9CA3AF; } .k-rail .r.sonra .t { color:#C4C8CF; }
+.k-rail .ft { font-size:14px; color:#9CA3AF; padding:6px 6px 0 6px; border-top:1px solid #F3F4F6; margin-top:6px; }
+
+.k-flow { display:flex; align-items:stretch; gap:6px; }
+.k-flow .ar { align-self:center; color:#9CA3AF; font-weight:700; font-size:20px; }
+.k-node { flex:1 1 0; min-width:0; background:#FFFFFF; border:1.5px solid #2E6F40; border-radius:10px;
+          padding:8px 6px; font-weight:800; font-size:19px; text-align:center; line-height:1.2; }
+.k-node .n { display:block; font-size:13px; font-weight:800; color:#2E6F40; letter-spacing:.06em; }
+.k-node .d { display:block; font-weight:500; font-size:16px; color:#4B5563; margin-top:3px; }
+.k-node.gray { border-color:#D1D5DB; } .k-node.gray .n { color:#6B7280; }
+.k-ekip { display:grid; grid-template-columns: repeat(3, 1fr); gap:12px; }
+.k-ekip div { border:1px solid #E5E7EB; border-radius:12px; padding:10px 14px; font-size:20px; line-height:1.3; }
+.k-ekip b { display:block; font-size:16px; color:#2E6F40; letter-spacing:.04em; }
+.k-alt { font-size:20px; font-weight:800; color:#111827; margin:4px 0 2px 0; }
+
+/* ham log: metin + 8 sutunluk tablo, baslik animasyonu */
+.k-log { border:1px solid #E5E7EB; border-radius:12px; overflow:hidden; margin-bottom:12px; }
+.k-log .lh { display:flex; justify-content:space-between; font-size:16px; font-weight:700; color:#374151;
+             background:#F9FAFB; border-bottom:1px solid #E5E7EB; padding:8px 14px; }
+.k-log .lh span { font-weight:500; color:#9CA3AF; }
+.k-raw { font-family:ui-monospace,Consolas,monospace; font-size:17px; line-height:1.55; white-space:pre-wrap;
+         word-break:break-all; background:#FFFFFF; padding:10px 14px; }
+.k-raw b { color:#9CA3AF; font-weight:600; }
+.k-cap { font-size:16px; color:#6B7280; margin:0 0 2px 0; }
+.k-not { font-size:20px; color:#374151; margin:6px 0 6px 0; }
+.k-hesap { font-size:17px; color:#6B7280; }
+.k-soyle { border:2px solid #2E6F40; background:#F0FDF4; border-radius:12px; padding:12px 18px; font-size:20px;
+           line-height:1.45; color:#111827; margin-top:8px; }
+.k-soyle > div { margin:3px 0; }
+.k-alt2 { font-size:20px; font-weight:700; color:#111827; margin:14px 0 6px 0; }
+.k-kod { display:block; font-family:ui-monospace,Consolas,monospace; font-size:13px; color:#9CA3AF; }
+.k-ham { width:100%; max-width:100%; border-collapse:collapse; font-family:ui-monospace,Consolas,monospace;
+         font-size:clamp(12px, 0.95vw, 18px); }
+.k-ham th { text-align:left; vertical-align:top; padding:5px 0.4vw; border-bottom:2px solid #111827; font-weight:700; }
+.k-ham td { padding:4px 0.4vw; border-bottom:1px solid #F3F4F6; overflow-wrap:anywhere; color:#111827; }
+.k-ham .st { display:grid; } .k-ham .st > span { grid-area:1 / 1; }
+.k-ham .no0 { color:#9CA3AF; }
+.k-ham .tr { font-family:"Source Sans Pro","Source Sans 3",sans-serif; font-size:clamp(11px, 0.7vw, 13px); font-weight:500; color:#6B7280;
+            line-height:1.25; margin-top:2px; opacity:0; animation:k-gir .5s ease forwards; animation-delay:calc(var(--d) + .25s); }
+.k-ham .no { color:#9CA3AF; animation:k-cik .35s ease forwards; animation-delay:var(--d); }
+.k-ham .ad { opacity:0; padding:0 0.3vw; border-radius:6px; animation:k-gir .5s ease forwards;
+             animation-delay:calc(var(--d) + .25s); justify-self:start; }
+.k-ham .ad.dz { color:#111827; background:#F3F4F6; }
+.k-ham .ad.ip { color:#1D4ED8; background:#DBEAFE; }
+.k-ham .ad.port { color:#15803D; background:#DCFCE7; }
+.k-ham .ad.etiket { color:#B91C1C; background:#FEE2E2; }
+.k-ham td.ip { color:#1D4ED8; } .k-ham td.port { color:#15803D; } .k-ham td.etiket { color:#B91C1C; font-weight:700; }
+@keyframes k-cik { to { opacity:0; transform:translateY(-10px); } }
+@keyframes k-gir { from { opacity:0; transform:translateY(10px) scale(.9); } to { opacity:1; transform:none; } }
+.k-lej { font-size:17px; color:#374151; margin-top:4px; }
+.k-lej span { display:inline-block; width:12px; height:12px; border-radius:3px; margin:0 5px 0 14px; vertical-align:-1px; }
+
+/* tablolar */
+.k-tbl { width:100%; border-collapse:collapse; font-size:20px; }
+.k-tbl th { text-align:left; padding:6px 12px; font-size:16px; color:#4B5563; font-weight:700; border-bottom:2px solid #111827; }
+.k-tbl td { padding:6px 12px; border-bottom:1px solid #F3F4F6; color:#111827; }
+.k-tbl td.num { text-align:right; font-variant-numeric: tabular-nums; white-space:nowrap; }
+.k-tbl td.g { color:#2E6F40; font-weight:800; } .k-tbl td.b { font-weight:800; }
+.k-tbl td.how { color:#4B5563; font-size:18px; }
 
 /* CSV satir / Parquet sutun cizimi */
-.k-grid { display:grid; gap:3px; margin:6px 0 8px 0; }
-.k-grid div { height:14px; border-radius:3px; background:#E5E7EB; }
-.k-grid div.c { background:#DD8452; } .k-grid div.p { background:#1F4E79; }
-.k-fmt { background:#FFFFFF; border:1px solid #E5E7EB; border-radius:14px; padding:12px 16px; height:100%; }
-.k-fmt .t { font-weight:800; font-size:1.05rem; }
-.k-fmt .s { font-size:.9rem; color:#4B5563; line-height:1.45; }
+@property --k-n { syntax:"<integer>"; initial-value:0; inherits:false; }
+.k-soru { font-size:20px; color:#111827; margin:2px 0 10px 0; }
+.k-iki { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+.k-grid { display:grid; gap:4px; margin:4px 0 10px 0; }
+.k-grid div { height:18px; border-radius:4px; background:#F3F4F6; }
+.k-grid div.atla { background:#FFFFFF; box-shadow:inset 0 0 0 1px #E5E7EB; }
+.k-kolad { display:grid; gap:4px; margin-top:8px; }
+.k-kolad span { justify-self:center; white-space:nowrap; font:700 13px ui-monospace,Consolas,monospace; color:#2E6F40; }
+.k-fmt { border:1px solid #E5E7EB; border-radius:14px; padding:12px 16px; min-width:0; }
+.k-fmt .t { font-weight:800; font-size:21px; }
+.k-fmt .s { font-size:18px; color:#374151; line-height:1.4; margin-top:8px; }
+.k-durum { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:6px; min-height:34px; }
+.k-durum .say { font-size:20px; color:#111827; font-variant-numeric:tabular-nums; }
+.k-durum .say b { font-size:26px; counter-reset:kn var(--k-n); }
+.k-durum .say b::after { content:counter(kn); }
+.k-durum .rz { font-size:17px; font-weight:700; border-radius:999px; padding:3px 12px; opacity:0; }
+.k-durum .rz.csv { background:#E5E7EB; color:#111827; }
+.k-durum .rz.pq { background:#2E6F40; color:#FFFFFF; }
+
+.k-soz { max-height:520px; overflow-y:auto; border:1px solid #E5E7EB; border-radius:12px; }
+.k-soz table { width:100%; border-collapse:collapse; margin:0; }
+.k-soz th { position:sticky; top:0; background:#F3F4F6; text-align:left; font-size:17px; padding:8px 10px; border:0; }
+.k-soz td { font-size:18px; line-height:1.35; padding:7px 10px; border:0; border-top:1px solid #E5E7EB; vertical-align:top; }
+.k-soz td.no { color:#6B7280; }
+.k-soz td.ad { font:700 16px ui-monospace,Consolas,monospace; color:#2E6F40; white-space:nowrap; }
+.k-soz td.tip { color:#6B7280; font-size:16px; white-space:nowrap; }
+.k-tag { display:inline-block; padding:3px 10px; border-radius:999px; font-size:18px; font-weight:700;
+         margin:3px 5px 3px 0; background:#F3F4F6; color:#111827; font-family:ui-monospace,Consolas,monospace; }
+.k-win { background:#F0FDF4; border:2px solid #2E6F40; border-radius:12px; padding:8px 16px;
+         font-size:21px; font-weight:800; color:#14532D; }
+.k-note { background:#F9FAFB; border:1px solid #E5E7EB; border-radius:12px; padding:8px 16px;
+          font-size:20px; color:#111827; line-height:1.4; }
+.k-tanim { border:1px solid #E5E7EB; border-radius:12px; padding:10px 16px; font-size:20px; line-height:1.4; }
+.k-sira { text-align:center; color:#6B7280; font-size:17px; }
+
+/* terim aciklamasi: noktali alt cizgi, uzerine gelince tek cumlelik aciklama */
+.k-terim { border-bottom:2px dotted #2E6F40; cursor:help; position:relative; }
+.k-terim:hover::after { content:attr(data-tip); position:absolute; left:0; top:calc(100% + 8px); z-index:1000;
+    width:max-content; max-width:380px; white-space:normal; background:#111827; color:#FFFFFF;
+    font:500 17px/1.45 "Source Sans Pro", sans-serif; letter-spacing:0; text-transform:none; text-align:left;
+    padding:10px 14px; border-radius:10px; box-shadow:0 8px 24px rgba(0,0,0,.18); }
+.k-terim:hover::before { content:""; position:absolute; left:14px; top:calc(100% + 2px); z-index:1000;
+    border:6px solid transparent; border-bottom-color:#111827; }
+
+/* temizlik hunisi */
+.k-huni { margin:4px 0 14px 0; }
+.k-huni .b { margin:0 auto; height:58px; border-radius:12px; display:flex; align-items:center;
+             justify-content:space-between; padding:0 22px; font-size:20px; font-weight:700; box-sizing:border-box;
+             white-space:nowrap; overflow:hidden; }
+.k-huni .b > span { font-weight:600; font-size:19px; }
+.k-huni .b.ham { background:#E5E7EB; color:#111827; }
+.k-huni .b.temiz { background:#2E6F40; color:#FFFFFF; }
+.k-huni .ara { text-align:center; font-size:19px; color:#374151; padding:2px 0 8px 0; line-height:1.6; }
+.k-huni .ara b { color:#111827; }
+.k-huni .ara .ok { color:#2E6F40; font-weight:800; margin-right:6px; }
+.k-huni .dok { position:relative; height:30px; }
+.k-huni .dok i { position:absolute; top:0; width:9px; height:9px; border-radius:2px; background:#9CA3AF;
+                 animation:k-dus .9s ease-in infinite; }
+@keyframes k-dus { from { transform:translateY(0) rotate(0); opacity:1; } to { transform:translateY(30px) rotate(120deg); opacity:0; } }
+.k-huni .son { text-align:center; font-size:18px; font-weight:700; color:#2E6F40; margin-top:4px; }
+.k-sayac { display:inline-grid; font-variant-numeric:tabular-nums; }
+.k-sayac > span { grid-area:1 / 1; text-align:right; }
+
+/* 1 dakikalik pencere */
+.k-pen { display:grid; grid-template-columns:3fr 1fr; gap:12px; }
+.k-pen .kutu { border:2px dashed #D1D5DB; border-radius:14px; padding:10px; min-width:0; }
+.k-pen .kutu.ana { border:2px solid #2E6F40; }
+.k-pen .bl { font-size:18px; font-weight:800; color:#111827; margin-bottom:8px; }
+.k-pen .cipler { display:grid; grid-template-columns:repeat(auto-fill, minmax(96px, 1fr)); gap:8px; min-height:118px;
+                 align-content:start; }
+.k-pen .cip { background:#F3F4F6; border-radius:10px; padding:6px 8px; text-align:center; font-size:17px; color:#374151; }
+.k-pen .cip b { display:block; font-family:ui-monospace,Consolas,monospace; font-size:15px; color:#111827; }
+.k-olc { display:grid; grid-template-columns:1fr 1fr; gap:12px; margin:12px 0 10px 0; }
+.k-olc > div { border:1px solid #E5E7EB; border-radius:14px; padding:8px 14px; font-size:18px; color:#374151; }
+.k-olc > div > span { display:block; font:700 14px ui-monospace,Consolas,monospace; color:#2E6F40; }
+.k-olc > div > b { font-size:40px; color:#111827; margin-right:8px; }
+.k-olc .pl { min-height:36px; }
+
+/* 5M uretimi */
+.k-adimlar { display:flex; flex-wrap:wrap; gap:8px; margin:2px 0 10px 0; }
+.k-adimlar span { border-radius:999px; padding:4px 14px; font-size:18px; font-weight:700; }
+.k-sent td { font-variant-numeric:tabular-nums; }
+.k-sent tr.kop td { background:#F0FDF4; }
+.k-sent .don { display:inline-grid; } .k-sent .don > span { grid-area:1 / 1; }
+.k-sent .don .y { color:#2E6F40; font-weight:800; }
+.k-bes { display:flex; height:44px; margin:12px 0 10px 0; background:#F9FAFB; border-radius:10px; overflow:hidden; }
+.k-bes > div { display:flex; align-items:center; justify-content:center; white-space:nowrap; overflow:hidden;
+               font-size:17px; font-weight:700; }
+.k-bes .g { background:#2E6F40; color:#FFFFFF; } .k-bes .s { background:#D1D5DB; color:#111827; }
 </style>
+"""
+
+# Klavye: <- / -> ve sunum kumandasi (PageUp / PageDown) Onceki / Sonraki dugmesine basar.
+KLAVYE_JS = """
+<script>
+const P = window.parent;
+if (!P.__kubraKlavye) {
+  P.__kubraKlavye = true;
+  P.document.addEventListener('keydown', function (e) {
+    if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    const t = e.target || {};
+    const etiket = (t.tagName || '').toLowerCase();
+    if (etiket === 'input' || etiket === 'textarea' || etiket === 'select' || t.isContentEditable) return;
+    if (t.closest && t.closest('[role="radiogroup"],[role="tablist"],[role="slider"],[role="listbox"]')) return;
+    let s = null;
+    if (e.key === 'ArrowRight' || e.key === 'PageDown') s = '.st-key-k_sonraki button';
+    if (e.key === 'ArrowLeft' || e.key === 'PageUp') s = '.st-key-k_onceki button';
+    if (!s) return;
+    const b = P.document.querySelector(s);
+    if (b && !b.disabled) { e.preventDefault(); b.click(); }
+  });
+}
+</script>
 """
 
 # ------------------------------------------------- notebook'taki gercek kodlar
@@ -162,7 +394,7 @@ pencere = (df.groupBy("srcip", "dakika")
 ozellik = df.join(pencere, on=["srcip", "dakika"], how="left")'''
 
 
-# ---------------------------------------------------------------- yardimcilar
+# ---------------------------------------------------------------- bicim yardimcilari
 def _n(x) -> str:
     """Tam sayi, Turkce binlik ayraci: 1959771 -> 1.959.771"""
     return f"{int(round(float(x))):,}".replace(",", ".")
@@ -173,28 +405,242 @@ def _d(x, k: int = 1) -> str:
     return f"{float(x):,.{k}f}".replace(",", "_").replace(".", ",").replace("_", ".")
 
 
-def _csv(path: Path, **kw):
-    return pd.read_csv(path, **kw) if path.exists() else None
+def _g(x, fn, *a):
+    """Deger yoksa None doner (ekranda 'henüz hesaplanmadı' yazilir), varsa bicimlenir."""
+    if x is None:
+        return None
+    try:
+        if pd.isna(x):
+            return None
+    except (TypeError, ValueError):
+        pass
+    return fn(x, *a)
 
 
-def _kart(lbl, num, cap="&nbsp;", renk=""):
-    st.markdown(f'<div class="k-big"><div class="lbl">{lbl}</div>'
-                f'<div class="num {renk}">{num}</div><div class="cap">{cap or "&nbsp;"}</div></div>',
+def _m(x, k: int = 1) -> str:
+    return f"{_d(x, k)} MB"
+
+
+def _s(x, k: int = 1) -> str:
+    return f"{_d(x, k)} sn"
+
+
+# ---------------------------------------------------------------- gercek veri
+@st.cache_data(show_spinner=False, persist="disk")
+def _pq_bilgi_onbellek(yol_s: str, zaman: bool, damga: float):
+    return _pq_bilgi(Path(yol_s), zaman)
+
+
+def _pq(proje: Path, ad: str, zaman: bool = False):
+    """Parquet satir/sutun/dosya (+ zaman araligi). Ilk okuma yavas olabilir, sonra diskten gelir."""
+    yol = proje / "data" / "parquet" / ad
+    if not yol.exists():
+        return None
+    with st.spinner("Parquet bilgisi okunuyor (yalnız ilk açılışta)…"):
+        return _pq_bilgi_onbellek(str(yol), zaman, yol.stat().st_mtime)
+
+
+def _pq_bilgi(yol: Path, zaman: bool = False):
+    if not yol.exists():
+        return None
+    try:
+        import pyarrow.compute as pc
+        import pyarrow.dataset as ds
+        d = ds.dataset(str(yol), format="parquet")
+        b = {"satir": d.count_rows(), "sutun": len(d.schema.names), "dosya": len(d.files)}
+        if zaman and "stime" in d.schema.names:
+            mm = pc.min_max(d.to_table(columns=["stime"])["stime"]).as_py()
+            b["t0"], b["t1"] = mm["min"], mm["max"]
+        return b
+    except Exception:
+        return None
+
+
+@st.cache_data(show_spinner=False, ttl=900)
+def _veriler(proje_s: str) -> dict:
+    """Ekrandaki butun sayilarin tek kaynagi: notebook ciktilari + data/ altindaki dosyalar."""
+    proje = Path(proje_s)
+    res, raw, data = proje / "docs" / "results", proje / "data" / "raw", proje / "data"
+
+    def oku(ad, **kw):
+        p = res / ad
+        try:
+            return pd.read_csv(p, **kw) if p.exists() else None
+        except Exception:
+            return None
+
+    V = {"kal": oku("kalite_once_sonra.csv", index_col=0), "dag": oku("sinif_dagilimi.csv"),
+         "fmt": oku("csv_vs_parquet.csv", index_col=0), "olc": oku("kubra_olcumler.csv"),
+         "oz": oku("ozellik_sinif_ortalamalari.csv"), "tablo": oku("ozellik_tablosu.csv"),
+         "boy": oku("veri_boyutlari.csv")}
+    hamlar = [raw / f"UNSW-NB15_{i}.csv" for i in range(1, 5)]
+    V["ham_mb"] = sum(p.stat().st_size for p in hamlar) / 2**20 if all(p.exists() for p in hamlar) else None
+    V["ham1_mb"] = hamlar[0].stat().st_size / 2**20 if hamlar[0].exists() else None
+    V["sutunlar"], V["tipler"], V["sozluk"] = None, None, None
+    p = next((x for x in [raw / "NUSW-NB15_features.csv", raw / "UNSW-NB15_features.csv"] if x.exists()), None)
+    if p is not None:
+        f = pd.read_csv(p, encoding="cp1252")
+        f.columns = [c.strip() for c in f.columns]
+        V["sozluk"] = f
+        V["sutunlar"] = f["Name"].str.strip().str.replace(" ", "", regex=False).str.lower().tolist()
+        V["tipler"] = f["Type"].str.strip().str.lower().value_counts()
+    return V
+
+
+def _kal(V, satir, kol="once"):
+    k = V["kal"]
+    return None if k is None or satir not in k.index else float(k.loc[satir, kol])
+
+
+def _olc(V, adim, kol="sure_sn"):
+    o = V["olc"]
+    if o is None:
+        return None
+    r = o.loc[o["adim"] == adim, kol]
+    return float(r.iloc[0]) if len(r) and pd.notna(r.iloc[0]) else None
+
+
+def _fmt(V, satir, kol):
+    f = V["fmt"]
+    return None if f is None or satir not in f.index or kol not in f.columns or pd.isna(f.loc[satir, kol]) \
+        else float(f.loc[satir, kol])
+
+
+def _normal(V):
+    """(toplam, normal) kayit sayisi ya da (None, None)."""
+    d = V["dag"]
+    if d is None:
+        return None, None
+    return float(d["count"].sum()), float(d.loc[d.attack_cat == "Normal", "count"].sum())
+
+
+# ---------------------------------------------------------------- ekran parcalari
+# Sayfa iskeleti render() icinde kurulur; adim fonksiyonlari parcalarini buradaki yerlere yazar:
+#   baslik · sayilar (KPI kartlari) · yan (sag panel: adim listesi, NEDEN, kod)
+_YER = threading.local()
+
+
+def _yer(ad):
+    y = getattr(_YER, ad, None)
+    return y if y is not None else st.container()
+
+
+# Teknik terimler: sayfada ilk gectigi yerde noktali cizilir, uzerine gelince aciklama cikar.
+TERIMLER = {
+    "inferSchema": "Spark'ın sütun tiplerini veriye bakarak tahmin etmesi; bunun için veriyi fazladan bir kez baştan sona okur.",
+    "try_cast": "Değeri hedef tipe çevirmeyi dener; çevrilemezse hata vermek yerine boş (null) döner, böylece bozuk değer sayılabilir.",
+    "açık şema": "Her sütunun adını ve tipini (sayı, metin…) okumadan önce elle tanımlamak.",
+    "features.csv": "Veri setiyle gelen dosya: 49 sütunun adını, tipini ve açıklamasını verir.",
+    "Parquet": "Veriyi sütun sütun ve sıkıştırarak saklayan dosya biçimi; sorgu yalnız gereken sütunları okur.",
+    "column pruning": "Sorgunun diskten yalnız ihtiyaç duyduğu sütunları okuması; Parquet bunu sütun bazlı saklamayla sağlar.",
+    "Spark": "Büyük veriyi çok çekirdekte ya da bir kümede paralel işleyen veri işleme motoru (burada PySpark).",
+    "groupBy": "Kayıtları bir sütunun değerine göre gruplar; her grup sonra sayılır ya da özetlenir.",
+    "accuracy": "Doğru tahminlerin oranı. Dengesiz veride yanıltır: her şeye “normal” diyen model bile yüksek alır.",
+    "Recall": "Gerçek saldırıların ne kadarının yakalandığı. Precision: alarmların ne kadarının gerçekten saldırı olduğu. F1: ikisinin dengesi.",
+    "seed = 42": "Rastgele seçimi tekrarlanabilir yapan sabit sayı: aynı seed her çalıştırmada aynı örneği seçer.",
+    "is_synthetic": "Satırın üretilmiş (1) mi gerçek (0) mi olduğunu gösteren işaret sütunu.",
+    "1 dakikalık pencere": "Aynı kaynak IP'nin aynı dakika içindeki bütün bağlantılarını birlikte saymak.",
+}
+
+
+def _terimle(metin: str) -> str:
+    """HTML metindeki terimleri (etiketlerin disinda, sayfada ilk geciste) aciklamali hale getirir."""
+    import re
+    gorulen = getattr(_YER, "terimler", None)
+    if gorulen is None:
+        gorulen = _YER.terimler = set()
+    parcalar = re.split(r"(<[^>]+>)", metin)
+    for terim, tip in TERIMLER.items():
+        if terim in gorulen:
+            continue
+        desen = re.compile(r"(?<![\w])" + re.escape(terim) + r"(?![\w])" if terim[0].isalpha() else re.escape(terim))
+        for j, prc in enumerate(parcalar):
+            if prc.startswith("<"):
+                continue
+            m = desen.search(prc)
+            if m:
+                parcalar[j] = (prc[:m.start()] + f'<span class="k-terim" data-tip="{html.escape(tip)}">'
+                               + m.group(0) + "</span>" + prc[m.end():])
+                gorulen.add(terim)
+                parcalar = re.split(r"(<[^>]+>)", "".join(parcalar))   # yeni etiket metin sanilmasin
+                break
+    return "".join(parcalar)
+
+
+def _baslik(metin):
+    with _yer("baslik"):
+        st.markdown(f'<div class="k-hero">{metin}</div>', unsafe_allow_html=True)
+
+
+def _serit(a, b):
+    (h1, t1), (h2, t2) = a, b
+    st.markdown('<div class="k-sys">'
+                f'<div class="k-s s1"><div class="ic">!</div><div><div class="h">{h1}</div>{_terimle(t1)}</div></div>'
+                f'<div class="k-s s2"><div class="ic">✓</div><div><div class="h">{h2}</div>{_terimle(t2)}</div></div>'
+                '</div>', unsafe_allow_html=True)
+
+
+def _govde():
+    """(ana gorsel karti, sag panel). Sag panelde bunlarin altinda adim listesi durur."""
+    return st.container(border=True, key="k_kart_ana"), _yer("yan")
+
+
+def _neden(soru, metin):
+    st.markdown(f'<div class="k-neden"><div class="h"><i>?</i>NEDEN BÖYLE YAPTIM?</div><div class="q">{soru}</div>'
+                f'{_terimle(metin)}</div>', unsafe_allow_html=True)
+
+
+def _sayilar(ogeler, kaynak, vurgu=0):
+    """ogeler: (etiket, deger | None, alt yazi). Deger yoksa tahmin edilmez.
+    vurgu: adimin ana sonucunu tasiyan kartin sirasi (yesil kart)."""
+    hucre = []
+    for j, (et, deg, alt_) in enumerate(ogeler):
+        on = " on" if j == vurgu else ""
+        if deg is None:
+            hucre.append(f'<div class="c"><div class="l">{et}</div><div class="v yok">{YOK}</div></div>')
+        else:
+            alt_html = f'<div class="s">{alt_}</div>' if alt_ else ""
+            hucre.append(f'<div class="c{on}"><div class="l">{et}</div><div class="v">{deg}</div>{alt_html}</div>')
+    with _yer("sayilar"):
+        st.markdown(f'<div class="k-nums"><div class="h">SAYILARLA SONUÇ<span>kaynak: {kaynak}</span></div>'
+                    f'<div class="g" style="grid-template-columns:repeat({len(ogeler)}, minmax(0, 1fr))">'
+                    + "".join(hucre) + '</div></div>', unsafe_allow_html=True)
+
+
+def _spark_sureleri(V):
+    """Sag paneldeki adim listesi icin notebook'ta olculen Spark sureleri (yoksa None)."""
+    b = V["boy"]
+    return [
+        _olc(V, "ham_csv_okuma_count"),
+        _olc(V, "tip_kontrol_agg"),
+        _olc(V, "temizlik_count"),
+        None,
+        _olc(V, "parquet_yazma"),
+        float(b["yazma_sn"].sum()) if b is not None else None,
+        _olc(V, "ozellik_parquet_yazma"),
+        None,
+        None,
+    ]
+
+
+def _adim_listesi(i, V):
+    numarali = len(ADIMLAR) - 1
+    sureler = _spark_sureleri(V)
+    satir = []
+    for j, ad in enumerate(ADIMLAR):
+        durum = "bitti" if j < i else ("simdi" if j == i else "sonra")
+        ic = "✓" if durum == "bitti" else ""
+        ad_ = ad.split("·", 1)[1].strip()
+        no = f"{j + 1}." if j < numarali else "Ek"
+        t = _s(sureler[j]) if sureler[j] is not None else ""
+        satir.append(f'<div class="r {durum}"><span class="ic">{ic}</span>'
+                     f'<span class="ad">{no} {ad_}</span><span class="t">{t}</span></div>')
+    dolu = min(i + 1, numarali)
+    st.markdown(f'<div class="k-rail"><div class="hd">Veri hattı<b>{dolu} / {numarali}</b></div>'
+                f'<div class="bar"><i style="width:{100 * dolu / numarali:.1f}%"></i></div>'
+                + "".join(satir) +
+                '<div class="ft">Sağdaki süre: adımın notebook\'taki Spark ölçümü</div></div>',
                 unsafe_allow_html=True)
-
-
-def _baslik(hero, sub):
-    st.markdown(f'<div class="k-hero">{hero}</div><div class="k-sub">{sub}</div>', unsafe_allow_html=True)
-
-
-def _serit(sorun, yontem, sonuc):
-    """Her adimda ayni yerde duran uc kutu: neden, nasil, ne cikti."""
-    st.markdown(
-        '<div class="k-sys">'
-        f'<div class="k-s sorun"><div class="h">SORUN</div>{sorun}</div><div class="ok">➜</div>'
-        f'<div class="k-s yontem"><div class="h">NE YAPTIM</div>{yontem}</div><div class="ok">➜</div>'
-        f'<div class="k-s sonuc"><div class="h">SONUÇ</div>{sonuc}</div>'
-        '</div>', unsafe_allow_html=True)
 
 
 def _kod(kod, baslik="Spark kodu · 01_veri_hazirlama.ipynb"):
@@ -203,39 +649,85 @@ def _kod(kod, baslik="Spark kodu · 01_veri_hazirlama.ipynb"):
 
 
 def _yok(ne):
-    st.warning(f"{ne} bu bilgisayarda bulunamadı. Veriyi Drive'dan indirip `data/` altına koyun "
-               "veya önce `01_veri_hazirlama.ipynb` defterini çalıştırın.")
+    st.markdown(f'<div class="k-note"><b>{ne}</b> bu bilgisayarda bulunamadı; bu kısım {YOK}. '
+                'Veriyi Drive\'dan indirip <code>data/</code> altına koyun ya da '
+                '<code>01_veri_hazirlama.ipynb</code> defterini çalıştırın.</div>', unsafe_allow_html=True)
 
 
-def _sutun_adlari(raw: Path):
-    p = next((x for x in [raw / "NUSW-NB15_features.csv", raw / "UNSW-NB15_features.csv"] if x.exists()), None)
-    if p is None:
-        return None
-    f = pd.read_csv(p, encoding="cp1252")
-    f.columns = [c.strip() for c in f.columns]
-    return f["Name"].str.strip().str.replace(" ", "", regex=False).str.lower().tolist()
+def _bar_renk(alan, deger="Normal"):
+    return alt.condition(alt.datum[alan] == deger, alt.value(GRI), alt.value(VURGU))
+
+
+# ---------------------------------------------------------------- canli demolar
+@st.cache_data(show_spinner=False)
+def _ham_metin(path: str, n: int = 2):
+    with open(path, "r", encoding="utf-8", errors="replace") as fh:
+        return [fh.readline().rstrip("\r\n") for _ in range(n)]
 
 
 @st.cache_data(show_spinner=False)
-def _ham_ilk_satirlar(path: str, n: int = 5):
-    return pd.read_csv(path, header=None, nrows=n, low_memory=False)
+def _ham_ilk_satirlar(path: str, n: int = 4):
+    return pd.read_csv(path, header=None, nrows=n, dtype=str, keep_default_na=False)
 
 
-@st.cache_data(show_spinner=False)
-def _ham_attack_cat_say(paths: tuple):
-    """4 ham CSV'de sadece attack_cat (48. alan) sutununu okur."""
+def _ham_attack_cat_say(paths: tuple, ilerleme=None):
+    """4 ham CSV'de sadece attack_cat (48. alan) sutununu okur.
+
+    Onbellek yok: her basista dosyalar yeniden okunur. ilerleme(sira, satir) her dosyadan once ve sonda cagrilir."""
     import pyarrow.csv as pcsv
     t0 = time.perf_counter()
     opts = pcsv.ReadOptions(autogenerate_column_names=True, block_size=64 << 20)
     conv = pcsv.ConvertOptions(include_columns=["f47"], column_types={"f47": "string"},
                                strings_can_be_null=False)
-    parcalar = []
-    for p in paths:
+    parcalar, okunan = [], 0
+    for i, p in enumerate(paths):
+        if ilerleme:
+            ilerleme(i, okunan)
         parcalar.append(pcsv.read_csv(p, read_options=opts, convert_options=conv).column("f47").to_pandas())
+        okunan += len(parcalar[-1])
+    if ilerleme:
+        ilerleme(len(paths), okunan)
     s = pd.concat(parcalar, ignore_index=True)
     sure = time.perf_counter() - t0
     ham = s.fillna("").map(lambda v: f"'{v}'" if v != "" else "(boş)").value_counts()
     return ham, len(s), sure
+
+
+@st.cache_data(show_spinner=False)
+def _canli_sinif_say(path: str):
+    """Temiz Parquet'te sinif sayimi; CSV'deki sonucla karsilastirmak icin."""
+    import pyarrow.dataset as ds
+    t0 = time.perf_counter()
+    t = ds.dataset(path, format="parquet").to_table(columns=["attack_cat"])
+    say = t.group_by("attack_cat").aggregate([("attack_cat", "count")]).to_pandas()
+    return dict(zip(say["attack_cat"], say["attack_cat_count"])), time.perf_counter() - t0
+
+
+def _yaris_html(t_csv: float, t_pq: float, satir: int, no: int) -> str:
+    """Olculen surelerle oynatilan yaris: her cubuk kendi suresi kadar dolar (5 sn'den uzunsa orantili hizlanir).
+
+    Animasyon adlari kosu numarasini tasir; boylece her yeni yarista bastan oynar."""
+    enuzun = max(t_csv, t_pq, 1e-9)
+    olcek = min(1.0, 5.0 / enuzun)
+    hizli, yavas = ("Parquet", "CSV") if t_pq < t_csv else ("CSV", "Parquet")
+    dol, gel = f"k-dol{no}", f"k-gel{no}"
+    stil = (f"<style>@keyframes {dol} {{ from {{ width:0; }} }}"
+            f"@keyframes {gel} {{ from {{ opacity:0; transform:scale(.7); }} to {{ opacity:1; transform:none; }} }}"
+            "</style>")
+    satirlar = ""
+    for ad, sn, renk in (("CSV", t_csv, GRI), ("Parquet", t_pq, VURGU)):
+        sure = sn * olcek
+        bitis = f"animation:{gel} .45s cubic-bezier(.2,1.6,.4,1) {sure:.2f}s both"
+        rozet = f'<span class="rozet" style="{bitis}">🏁 kazandı</span>' if ad == hizli else ""
+        satirlar += (f'<div class="ad">{ad}</div><div class="iz"><div class="dolu" style="width:{sn / enuzun * 100:.1f}%;'
+                     f'background-color:{renk};animation:{dol} {sure:.2f}s linear both, k-akis .6s linear '
+                     f'{int(sure / .6) + 1}"></div>{rozet}</div><div class="sn" style="{bitis}">{_d(sn, 2)} sn</div>')
+    sonuc = (f'<div class="k-win" style="animation:{gel} .5s cubic-bezier(.2,1.6,.4,1) {enuzun * olcek + .2:.2f}s both">'
+             f'{hizli} bu sorguda {_d(enuzun / max(min(t_csv, t_pq), 1e-9))} kat hızlı · her ikisi {_n(satir)} '
+             'satır okudu</div>')
+    hiz = "gerçek hızında" if olcek == 1 else "orantılı hızlandırılmış"
+    return (f'{stil}<div class="k-yaris">{satirlar}</div>'
+            f'<div class="k-cap">Ölçülen sürelerin {hiz} tekrarı · ilk dolan kazanır</div>{sonuc}')
 
 
 def _yaris(path: Path, fmt: str):
@@ -247,516 +739,1029 @@ def _yaris(path: Path, fmt: str):
 
 
 @st.cache_data(show_spinner=False)
-def _ornek_satirlar(path: str, sinif: str, n: int = 5):
+def _ortanca_oran(path: str) -> dict:
+    """byte_orani'nin sinif basina ortancasi; ortalamayi buyuten uc degerlerden etkilenmez."""
     import pyarrow.dataset as ds
-    d = ds.dataset(path, format="parquet")
-    kol = ["proto", "dsport", "byte_orani", "src_baglanti_1dk", "src_farkli_port_1dk"]
-    tbl = d.scanner(columns=kol, filter=ds.field("attack_cat") == sinif).head(n)
-    return tbl.to_pandas()
+    df = ds.dataset(path, format="parquet").to_table(columns=["attack_cat", "byte_orani"]).to_pandas()
+    return {str(k): float(v) for k, v in df.groupby("attack_cat", observed=True)["byte_orani"].median().items()}
 
 
-# ---------------------------------------------------------------- adimlar
-def adim_problem(res: Path):
-    _baslik("Milyonlarca ağ kaydında saldırıyı nasıl buluruz?",
-            "UNSW-NB15 · UNSW Canberra Siber Menzil Laboratuvarı · gerçek normal trafik + sentetik saldırılar")
-    c = st.columns(5)
-    with c[0]: _kart("Ham kayıt", "2,54 M", "ağ akışı (flow) = bir bağlantı")
-    with c[1]: _kart("Ham boyut", "559 MB", "4 CSV dosyası")
-    with c[2]: _kart("Sütun", "49", "IP, port, protokol, bayt, zaman…")
-    with c[3]: _kart("Sınıf", "10", "Normal + 9 saldırı türü")
-    with c[4]: _kart("Zaman aralığı", "27 gün", "22 Oca → 18 Şub 2015")
-    st.write("")
-    st.markdown("#### Benim görevim: ham logu ekibin kullanabileceği hale getirmek")
-    dugumler = [
-        ("GİRDİ", "4 ham CSV", "başlıksız · kirli", "gray"),
-        ("ADIM 2", "Explicit şema", "49 sütuna ad + tip", ""),
-        ("ADIM 3", "Temizlik", "tekrar · boşluk · yazım", ""),
-        ("ADIM 4", "Dağılım", "sınıf dengesizliği", ""),
-        ("ADIM 5", "Parquet", "CSV ile kıyas", ""),
-        ("ADIM 6", "100k · 1M · 5M", "deney setleri", ""),
-        ("ADIM 7", "Özellikler", "1 dk'lık pencere", ""),
-    ]
-    st.markdown('<div class="k-flow">' + '<div class="ar">➜</div>'.join(
-        f'<div class="k-node {cls}"><span class="n">{n}</span>{ad}<span class="d">{d}</span></div>'
-        for n, ad, d, cls in dugumler) + '</div>', unsafe_allow_html=True)
-    st.markdown("#### Ekibin geri kalanı benim çıktımla çalışıyor")
-    c = st.columns(3)
-    with c[0]: _kart("Fetih · Spark analizi", "Özellikli veri", "temiz + yeni sütunlu tam veri (Parquet)", "b")
-    with c[1]: _kart("Ali · Makine öğrenmesi", "100k · 1M · 5M", "3 boyutlu deney setleri", "b")
-    with c[2]: _kart("Burhan · Mimari", "CSV ↔ Parquet", "aynı verinin iki formatı + ölçümler", "b")
+def _sonuc_html(oz: pd.DataFrame, sinif: str, ortanca: dict | None) -> str:
+    """Secilen tur icin sunumda dogrudan okunabilecek cumleler; hepsi ortalamalardan hesaplanir."""
+    nr = oz.loc[oz.attack_cat == "Normal"].iloc[0]
+    sr = oz.loc[oz.attack_cat == sinif].iloc[0]
+    farklar = []
+    for kol, (ad, _, _) in OZELLIK_TR.items():
+        a, b = float(nr[kol]), float(sr[kol])
+        if min(a, b) > 0:
+            farklar.append((max(a, b) / min(a, b), ad, a, b))
+    yuksek = sorted([f for f in farklar if f[3] > f[2] and f[0] >= 1.05], reverse=True)
+    dusuk = [f[1] for f in farklar if f[2] > f[3] and f[0] >= 1.05]
+    ayni = [f[1] for f in farklar if f[0] < 1.05]
+    satirlar = [f"<b>{sinif}</b> = {SINIF_TR[sinif][0]}. {SINIF_TR[sinif][1]}"]
+    if yuksek:
+        oran, ad, a, b = yuksek[0]
+        satirlar.append(f"Normalden en belirgin farkı <b>{ad.lower()}</b>: normalde {_d(a)}, "
+                        f"{sinif} trafiğinde {_d(b)}. Yani ortalamada <b>{_d(oran)} kat</b> yüksek.")
+        if len(yuksek) > 1:
+            satirlar.append("Saldırıda yüksek çıkan diğerleri: "
+                            + ", ".join(f"{f[1].lower()} ({_d(f[0])} kat)" for f in yuksek[1:]) + ".")
+    if ortanca:
+        a, b = ortanca["Normal"], ortanca[sinif]
+        yon = (f"yine yüksek, yaklaşık <b>{_d(b / a, 0)} kat</b>" if a > 0 and b > a else "yüksek değil")
+        satirlar.append(f"Ortalama uç değerlerden etkileniyor. <b>Tipik bağlantıda</b> (ortanca) giden / gelen oranı: "
+                        f"normalde {_d(a)}, {sinif} trafiğinde {_d(b)}; {yon}.")
+    if dusuk:
+        satirlar.append("Normal trafikte daha yüksek olanlar: " + ", ".join(x.lower() for x in dusuk) + ".")
+    if ayni:
+        satirlar.append("Neredeyse aynı: " + ", ".join(x.lower() for x in ayni) + ".")
+    if dusuk or ayni:
+        satirlar.append("<b>Sonuç:</b> tek bir ölçü saldırıyı ele vermiyor; model hepsini birlikte kullanacak.")
+    return '<div class="k-soyle">' + "".join(f"<div>{x}</div>" for x in satirlar) + "</div>"
 
 
-def adim_ham(raw: Path):
-    _baslik("Ham log böyle görünüyor: başlık yok, sadece virgüllü sayılar",
-            "UNSW-NB15_1.csv dosyasının ilk 5 satırı, hiçbir işlem yapılmadan")
-    _serit("Dosyalarda <b>başlık satırı yok</b>. 49 alanın hangisinin IP, hangisinin saldırı etiketi "
-           "olduğu belli değil.",
-           "Veri setiyle gelen <code>NUSW-NB15_features.csv</code>'den <b>explicit şema</b> kurdum. "
-           "Önce her alan metin olarak okundu, sonra <code>try_cast</code> ile tipine çevrildi.",
-           "49 sütunun hepsi adlandırıldı ve tiplendi. Tipe uymayan değerler kaybolmadı, "
-           "<b>sayıldı</b> (Adım 3).")
-    f1 = raw / "UNSW-NB15_1.csv"
-    if not f1.exists():
-        _yok("UNSW-NB15_1.csv")
-    else:
-        adlar = _sutun_adlari(raw)
-        c1, c2 = st.columns([1, 1])
-        goster = c1.button("▶  Ham dosyayı aç", type="primary", width="stretch", key="k_ham_ac")
-        sema = c2.toggle("Şemayı uygula (features.csv → 49 sütun adı)", key="k_sema")
-        if goster or sema or st.session_state.get("k_ham_acildi"):
-            st.session_state["k_ham_acildi"] = True
-            t0 = time.perf_counter()
-            df = _ham_ilk_satirlar(str(f1)).copy()
-            if sema and adlar and len(adlar) == df.shape[1]:
-                df.columns = adlar
-                vurgu = ["srcip", "sport", "dstip", "dsport", "proto", "service", "sbytes", "dbytes",
-                         "stime", "attack_cat", "label"]
-                st.dataframe(df[vurgu], width="stretch", hide_index=True)
-                st.success("Aynı satırlar artık okunabiliyor: kim, kime, hangi port/protokol, ne kadar veri, saldırı mı?")
+def _kiyas_html(oz: pd.DataFrame, sinif: str, ortanca: dict | None) -> str:
+    """Normal ile secilen saldiri turunun butun kayitlar uzerinden ortalamalari, yan yana."""
+    nr = oz.loc[oz.attack_cat == "Normal"].iloc[0]
+    sr = oz.loc[oz.attack_cat == sinif].iloc[0]
+    govde = ""
+    for kol, (ad, _, _) in OZELLIK_TR.items():
+        a, b = float(nr[kol]), float(sr[kol])
+        buyuk, kucuk = max(a, b), min(a, b)
+        kazanan = sinif if b > a else "Normal"
+        fark = f"{kazanan} {_d(buyuk / kucuk)} kat yüksek" if kucuk > 0 and buyuk / kucuk >= 1.05 else "neredeyse aynı"
+        govde += (f'<tr><td>{ad}<span class="k-kod">{kol}</span></td>'
+                  f'<td class="num {"g" if a > b else ""}">{_d(a)}</td>'
+                  f'<td class="num {"g" if b > a else ""}">{_d(b)}</td><td>{fark}</td></tr>')
+        if kol == "byte_orani":
+            if ortanca:
+                a, b = ortanca["Normal"], ortanca[sinif]
+                fark = (f"{sinif if b > a else 'Normal'} {_d(max(a, b) / min(a, b))} kat yüksek"
+                        if min(a, b) > 0 else "—")
+                hucre = (f'<td class="num {"g" if a > b else ""}">{_d(a)}</td>'
+                         f'<td class="num {"g" if b > a else ""}">{_d(b)}</td><td>{fark}</td>')
             else:
-                with open(f1, "r", encoding="utf-8", errors="replace") as fh:
-                    satirlar = [fh.readline().rstrip() for _ in range(3)]
-                st.code("\n".join(s[:160] + " …" for s in satirlar), language=None)
-                st.dataframe(df, width="stretch", hide_index=True, height=230)
-                st.error(f"Sütun adları yok: 0, 1, 2 … {df.shape[1] - 1}. Hangisi IP, hangisi saldırı etiketi belli değil.")
-            st.caption(f"Okuma süresi: {_d(time.perf_counter() - t0, 3)} sn")
-    st.write("")
-    st.markdown('<div class="k-note"><b>Neden <code>inferSchema</code> kullanmadım?</b> Spark tipi kendisi '
-                'tahmin etsin diye veriyi bir kez fazladan baştan sona tarar; <code>-</code> ya da <code>0x…</code> '
-                'gibi değerler görünce sütunu yanlışlıkla metin sayabilir. Açık şema hem hızlı hem denetlenebilir.</div>',
-                unsafe_allow_html=True)
-    _kod(KOD_SEMA)
+                hucre = f'<td colspan="3">{YOK}</td>'
+            govde += f'<tr><td>↳ tipik bağlantı<span class="k-kod">ortanca</span></td>{hucre}</tr>'
+    return (f'<div class="k-alt2">Ortalamalar (ve ortanca) · bütün kayıtlar (Normal {_n(nr["n"])} · {sinif} {_n(sr["n"])})</div>'
+            f'<table class="k-tbl"><tr><th>Ne ölçüyor</th><th style="text-align:right">Normal</th>'
+            f'<th style="text-align:right">{sinif}</th><th>Fark</th></tr>{govde}</table>')
 
 
-def adim_temizlik(res: Path, raw: Path):
-    _baslik("Veri kirli geldi: tekrarlar, boşluklar, yazım farkları",
-            "Aynı saldırı türü ham veride farklı yazılmış. Temizlemezsek model bunları ayrı sınıf sanar.")
-    kal = _csv(res / "kalite_once_sonra.csv", index_col=0)
-    if kal is not None:
-        once, sonra = kal["once"], kal["sonra"]
-        silinen = int(once["satir"] - sonra["satir"])
-        _serit(f"Satırların <b>%{_d(100 * once['tekrar_eden_satir'] / once['satir'])}</b>'i birebir tekrar, "
-               f"<b>{_d(once['eksik_hucre'] / 1e6)} milyon</b> boş hücre, aynı sınıf farklı yazılmış.",
-               "Tekrarları sildim, boşlukları doldurdum, sınıf adlarını tek yazıma indirdim. "
-               "Her ölçümü temizlikten <b>önce ve sonra</b> aldım.",
-               f"<b>{_n(sonra['satir'])}</b> temiz satır, <b>10</b> sınıf, <b>0</b> boş hücre.")
-        c = st.columns(4)
-        with c[0]: _kart("Satır", _n(once["satir"]), f"→ {_n(sonra['satir'])}")
-        with c[1]: _kart("Birebir tekrar", _n(once["tekrar_eden_satir"]), "→ 0  (silindi)", "r")
-        with c[2]: _kart("Boş hücre", f"{_d(once['eksik_hucre'] / 1e6)} M", "→ 0  (dolduruldu)", "r")
-        with c[3]: _kart("Hatalı port değeri", _n(once["hatali_tip"]), "'-' → -1 (port yok)", "r")
-        st.write("")
-        satirlar = [
-            ("Satır sayısı", "satir", f"−{_n(silinen)} satır (%{_d(100 * silinen / once['satir'])})"),
-            ("Birebir tekrar eden satır", "tekrar_eden_satir", "49 alanın hepsi aynı → tek kopya bırakıldı"),
-            ("Boş (eksik) hücre", "eksik_hucre", "port → -1 · sayı → 0 · metin → “-”"),
-            ("Tipe uymayan değer", "hatali_tip", "<code>try_cast</code> ile bulundu, düzeltildi"),
-            ("NaN / Infinity", "nan_inf", "kontrol edildi, yok"),
-            ("label ↔ attack_cat çelişkisi", "etiket_tutarsiz", "kontrol edildi, yok"),
-        ]
-        govde = "".join(
-            f'<tr><td>{ad}</td><td class="num {"r" if once[k] > 0 else ""}">{_n(once[k])}</td>'
-            f'<td class="num g">{_n(sonra[k])}</td><td class="how">{ne}</td></tr>'
-            for ad, k, ne in satirlar)
-        st.markdown('<table class="k-tbl"><tr><th>Kontrol</th><th style="text-align:right">Önce</th>'
-                    '<th style="text-align:right">Sonra</th><th>Ne yapıldı</th></tr>' + govde + '</table>',
+# ================================================================ ADIMLAR
+def adim_problem(proje: Path, V: dict):
+    ham_satir, temiz = _kal(V, "satir"), _pq(proje, "unsw_nb15_features", zaman=True)
+    sutun = len(V["sutunlar"]) if V["sutunlar"] else None
+    sinif = len(V["dag"]) if V["dag"] is not None else None
+    gun = (temiz["t1"] - temiz["t0"]) / 86400 if temiz and "t0" in temiz else None
+    _baslik("Milyonlarca ağ kaydında saldırıyı nasıl buluruz?")
+    _serit(("SORUN", "Ham log 4 dosyaya bölünmüş, başlıksız ve kirli. Ekip bu hâliyle kullanamıyor."),
+           ("NE YAPTIM", "Ham logu şemaladım, temizledim, Parquet'e çevirdim; 3 boyutlu deney seti ve yeni "
+                         "özellikler ürettim."))
+    sol, sag = _govde()
+    with sol:
+        st.markdown('<div class="k-alt">Benim görevim: ham logu ekibin kullanabileceği hale getirmek</div>',
                     unsafe_allow_html=True)
-    st.write("")
-    st.markdown("#### Canlı: ham veride `attack_cat` sütununda kaç farklı yazım var?")
-    ham_dosyalar = tuple(str(raw / f"UNSW-NB15_{i}.csv") for i in range(1, 5))
-    if not all(Path(p).exists() for p in ham_dosyalar):
-        _yok("Ham CSV dosyaları")
-    elif st.button("▶  4 ham dosyayı tara (2,54 M satır)", type="primary", key="k_tara") or st.session_state.get("k_tarandi"):
-        st.session_state["k_tarandi"] = True
-        with st.spinner("559 MB okunuyor…"):
-            ham, n, sure = _ham_attack_cat_say(ham_dosyalar)
-        c1, c2 = st.columns([1.1, 1])
-        with c1:
-            st.markdown(f"**{_n(n)} satır · {_d(sure)} sn · {len(ham)} farklı değer**")
-            tablo = ham.rename_axis("ham değer (tırnak içinde)").reset_index(name="satır")
-            st.dataframe(tablo, width="stretch", hide_index=True, height=420)
-        with c2:
-            sorunlu = [v for v in ham.index if v.startswith("' ") or v.endswith(" '") or v == "'Backdoor'"]
-            st.markdown("**Sorunlu yazımlar:**")
-            st.markdown("".join(f'<span class="k-tag bad">{v}</span>' for v in sorunlu), unsafe_allow_html=True)
-            st.markdown("**Kural:** baştaki/sondaki boşluk silinir · `Backdoor` → `Backdoors` · boş + label=0 → `Normal`")
-            st.markdown(f'<div class="k-win">{len(ham)} farklı yazım → 10 temiz sınıf</div>', unsafe_allow_html=True)
-    _kod(KOD_TEMIZLIK)
+        dugumler = [
+            ("GİRDİ", "4 ham CSV", "başlıksız, kirli", "gray"),
+            ("ADIM 2", "Şema", "49 sütun ad + tip", ""),
+            ("ADIM 3", "Temizlik", "tekrar, boşluk", ""),
+            ("ADIM 4", "Dağılım", "dengesizlik", ""),
+            ("ADIM 5", "Parquet", "CSV ile kıyas", ""),
+            ("ADIM 6", "Deney seti", "100k · 1M · 5M", ""),
+            ("ADIM 7", "Özellik", "1 dk pencere", ""),
+        ]
+        st.markdown('<div class="k-flow">' + '<div class="ar">➜</div>'.join(
+            f'<div class="k-node {cls}"><span class="n">{n}</span>{ad}<span class="d">{d}</span></div>'
+            for n, ad, d, cls in dugumler) + '</div>', unsafe_allow_html=True)
+        st.markdown('<div class="k-alt" style="margin-top:10px">Ekibin geri kalanı benim çıktımla çalışıyor</div>'
+                    '<div class="k-ekip">'
+                    '<div><b>FETİH · SPARK ANALİZİ</b>Özellikli tam veri (Parquet)</div>'
+                    '<div><b>ALİ · MAKİNE ÖĞRENMESİ</b>100k · 1M · 5M deney setleri</div>'
+                    '<div><b>BURHAN · MİMARİ</b>Aynı veri CSV ve Parquet + ölçümler</div>'
+                    '</div>', unsafe_allow_html=True)
+    with sag:
+        _neden("Neden önce veri hazırlığı?",
+               "Ekipteki herkes aynı veriyi okuyacak; temizliği bir kez ve tek yerde yapmazsak her bölüm farklı "
+               f"sayılarla çalışır. Veri {_g(ham_satir, _n) or YOK} satır olduğu için bu işi Spark ile yaptım; "
+               "aynı kod kümede de değişmeden çalışır.")
+    zaman = None
+    if gun is not None:
+        t0 = pd.to_datetime(temiz["t0"], unit="s", utc=True).strftime("%d.%m.%Y")
+        t1 = pd.to_datetime(temiz["t1"], unit="s", utc=True).strftime("%d.%m.%Y")
+        zaman = f"{t0} → {t1}"
+    _sayilar([
+        ("Ham kayıt (satır)", _g(ham_satir, _n), "4 CSV dosyası"),
+        ("Sütun", _g(sutun, _n), "features.csv'deki alan sayısı"),
+        ("Ham boyut", _g(V["ham_mb"], _m, 0), "4 CSV, diskte"),
+        ("Zaman aralığı", _g(gun, lambda x: f"{_d(x, 0)} gün"), zaman),
+        ("Spark: oku + say", _g(_olc(V, "ham_csv_okuma_count"), _s), f"{sinif or YOK} sınıf (Normal + saldırılar)"),
+    ], "kalite_once_sonra.csv · kubra_olcumler.csv · data/raw · data/parquet")
 
 
-def adim_dagilim(res: Path):
-    _baslik("Trafiğin %95'i normal: saldırılar samanlıkta iğne",
-            "Temizlenmiş 2.059.414 kayıtta sınıf dağılımı")
-    dag = _csv(res / "sinif_dagilimi.csv")
-    if dag is None:
-        return _yok("sinif_dagilimi.csv")
-    top = dag["count"].sum()
-    nrm = int(dag.loc[dag.attack_cat == "Normal", "count"].sum())
-    mn = dag.loc[dag["count"].idxmin()]
-    kat = dag["count"].max() / dag["count"].min()
-    _serit("Model hangi sınıfı ne kadar görecek? Az görülen sınıfı öğrenmek zordur.",
-           "Temiz veride her sınıfı saydım: <code>groupBy(\"attack_cat\").count()</code>.",
-           f"Kayıtların <b>%{_d(100 * nrm / top)}</b>'i normal. En büyük sınıf en küçüğün "
-           f"<b>{_n(kat)} katı</b>.")
-    c = st.columns(4)
-    with c[0]: _kart("Normal", f"%{_d(100 * nrm / top)}", f"{_n(nrm)} kayıt", "g")
-    with c[1]: _kart("Saldırı", f"%{_d(100 * (top - nrm) / top)}", f"{_n(top - nrm)} kayıt", "r")
-    with c[2]: _kart("En nadir sınıf", f"{mn.attack_cat}", f"sadece {_n(mn['count'])} kayıt")
-    with c[3]: _kart("En büyük / en küçük", f"{_n(kat)} kat", "sınıf dengesizliği")
-    st.write("")
-    c1, c2 = st.columns([3, 1])
-    with c2:
-        st.write("")
-        log = st.toggle("Logaritmik ölçek", value=False, key="k_log",
-                        help="Küçük sınıfları da görünür yapar: her çizgi 10 kat artış")
-        normalsiz = st.toggle("Normal'i gizle", value=False, key="k_nrm",
-                              help="Sadece 9 saldırı türünü karşılaştır")
-        st.caption("🟩 Normal  ·  🟥 Saldırı")
-    veri = (dag if not normalsiz else dag[dag.attack_cat != "Normal"]).copy()
-    veri["taban"] = 1
-    veri["etiket"] = veri["count"].map(_n)
-    veri["oran"] = veri["oran_%"].map(lambda v: f"%{_d(v, 2)}")
-    ymax = float(veri["count"].max())
-    eksen = alt.Axis(labelFontSize=12, titleFontSize=13, labelExpr=TR_EKSEN)
-    y_enc = (
-        alt.Y("count:Q", title="kayıt sayısı (log)", scale=alt.Scale(type="log", domain=[1, ymax * 2.5]), axis=eksen)
-        if log else
-        alt.Y("count:Q", title="kayıt sayısı", scale=alt.Scale(domain=[0, ymax * 1.15]), axis=eksen)
-    )
-    bar_enc = dict(
-        x=alt.X("attack_cat:N", sort=SINIF_SIRASI, title=None,
-                axis=alt.Axis(labelAngle=-30, labelFontSize=13, labelOverlap=False)),
-        y=y_enc,
-        color=alt.condition(alt.datum.attack_cat == "Normal", alt.value(YESIL), alt.value(KIRMIZI)),
-        tooltip=[alt.Tooltip("attack_cat", title="sınıf"), alt.Tooltip("etiket", title="kayıt"),
-                 alt.Tooltip("oran", title="oran")],
-    )
-    if log:
-        bar_enc["y2"] = alt.Y2("taban:Q")
-    grafik = alt.Chart(veri).mark_bar(cornerRadiusTopLeft=4, cornerRadiusTopRight=4).encode(**bar_enc).properties(height=380)
-    etiket = alt.Chart(veri).mark_text(dy=-8, fontSize=12, fontWeight="bold").encode(
-        x=alt.X("attack_cat:N", sort=SINIF_SIRASI), y=y_enc, text="etiket:N")
-    with c1:
-        st.altair_chart(grafik + etiket, width="stretch")
-    st.markdown(f'<div class="k-win">Her kayda "normal" diyen model %{_d(100 * nrm / top)} doğruluk alır '
-                f'ama tek bir saldırıyı bile yakalayamaz → accuracy yerine Precision / Recall / F1 '
-                f'<span style="font-weight:600">(Ali\'nin bölümü)</span></div>',
-                unsafe_allow_html=True)
-    _kod(KOD_DAGILIM)
+def _ham_tablo(df: pd.DataFrame, adlar, sema: bool):
+    idx = [adlar.index(k) for k in KRITIK]
+    bas = []
+    for j, (k, c) in enumerate(zip(KRITIK, idx)):
+        if sema:
+            bas.append(f'<th style="--d:{j * 0.3:.2f}s"><div class="st"><span class="no">{c}</span>'
+                       f'<span class="ad {KOL_SINIF.get(k, "dz")}">{k}</span></div><div class="tr">{KOL_TR[k]}</div></th>')
+        else:
+            bas.append(f'<th><div class="st"><span class="no0">{c}</span></div></th>')
+    govde = ""
+    for _, r in df.iterrows():
+        hucre = "".join(
+            f'<td class="{KOL_SINIF.get(k, "") if sema else ""}">{html.escape(str(r[c])) or "&nbsp;"}</td>'
+            for k, c in zip(KRITIK, idx))
+        govde += f"<tr>{hucre}</tr>"
+    return f'<table class="k-ham"><thead><tr>{"".join(bas)}</tr></thead><tbody>{govde}</tbody></table>'
+
+
+def adim_ham(proje: Path, V: dict):
+    raw = proje / "data" / "raw"
+    f1 = raw / "UNSW-NB15_1.csv"
+    hatali = _kal(V, "hatali_tip")
+    infer = _fmt(V, "CSV", "inferSchema_okuma_sn")
+    adlar = V["sutunlar"]
+    _baslik("Ham log böyle görünüyor: başlık yok, sadece virgüllü değerler")
+    _serit(("SORUN", "Dosyalarda başlık satırı yok; 49 alandan hangisinin IP, hangisinin saldırı etiketi "
+                     "olduğu belli değil."),
+           ("NE YAPTIM", "<code>features.csv</code>'den açık şema kurdum: önce her alanı metin okudum, sonra "
+                         "<code>try_cast</code> ile tipine çevirdim."))
+    sol, sag = _govde()
+    with sol:
+        if not f1.exists() or not adlar:
+            _yok("UNSW-NB15_1.csv veya features.csv")
+        else:
+            sema = st.toggle("Şemayı uygula  (features.csv → 49 sütun adı)", key="k_sema")
+            satirlar = _ham_metin(str(f1), 2)
+            st.markdown('<div class="k-log"><div class="lh">data/raw/UNSW-NB15_1.csv'
+                        '<span>ilk 2 satır · hiç işlem yapılmadan</span></div>'
+                        '<div class="k-raw">' + "\n".join(f"<b>{j + 1}│</b> {html.escape(s)}"
+                                                          for j, s in enumerate(satirlar)) + '</div></div>',
+                        unsafe_allow_html=True)
+            df = _ham_ilk_satirlar(str(f1), 4)
+            st.markdown(_ham_tablo(df, adlar, sema), unsafe_allow_html=True)
+            if sema:
+                st.markdown(f'<div class="k-lej"><span style="background:#1D4ED8;margin-left:0"></span>IP adresi'
+                            f'<span style="background:#15803D"></span>port'
+                            f'<span style="background:#B91C1C"></span>saldırı etiketi (label: 0 normal · 1 saldırı)</div>',
+                            unsafe_allow_html=True)
+            kalan = [c for c in range(df.shape[1]) if adlar[c] not in KRITIK] if len(adlar) == df.shape[1] else []
+            if kalan:
+                with st.expander(f"+{len(kalan)} sütun daha"):
+                    ek = df[kalan].copy()
+                    ek.columns = [adlar[c] if sema else str(c) for c in kalan]
+                    st.dataframe(ek, hide_index=True, width="stretch")
+    with sag:
+        _neden("Neden <code>inferSchema</code> kullanmadım?",
+               "Spark tipi tahmin etmek için veriyi fazladan baştan sona tarar"
+               + (f" (temiz CSV'de {_s(infer)})" if infer is not None else "")
+               + " ve “-” gibi bir değer görünce sayı sütununu metin sanabilir. Önce metin okuyup "
+               f"<code>try_cast</code> ile çevirmek, bozuk değeri kaybetmek yerine saymamı sağladı: "
+               f"{_g(hatali, _n) or YOK} değer.")
+        _kod(KOD_SEMA)
+    _sayilar([
+        ("Ham kayıt (satır)", _g(_kal(V, "satir"), _n), "4 dosya toplamı, Spark count"),
+        ("Sütun", _g(len(adlar) if adlar else None, _n), "başlıksız; adlar features.csv'den"),
+        ("Bu dosya", _g(V["ham1_mb"], _m), "UNSW-NB15_1.csv"),
+        ("Tipe uymayan değer", _g(hatali, _n), "try_cast ile bulundu"),
+        ("Spark: tip kontrolü", _g(_olc(V, "tip_kontrol_agg"), _s), "49 sütunda try_cast sayımı"),
+    ], "kalite_once_sonra.csv · kubra_olcumler.csv · data/raw", vurgu=1)
+
+
+# ---------------------------------------------------------------- dongulu CSS animasyonlari
+# Cizim animasyonlari bir kez oynar: keyframe'lerin %94'unde durup o kareyi tutar (sonraki dilim basa donus karesidir).
+# Sekme ya da adim degistirip geri donunce oge yeniden gosterildigi icin bastan baslar.
+BIR = "0.94 both"
+
+
+def _belir(kf: list, ad: str, an: float, T: float) -> str:
+    """an saniyesinde ziplayarak beliren oge icin animation degeri."""
+    p = an / T * 100
+    kf.append(f"@keyframes {ad} {{ 0%,{p:.2f}% {{ opacity:0; transform:translateY(8px) scale(.7); }} "
+              f"{p + 2:.2f}% {{ opacity:1; transform:scale(1.1); }} {p + 4:.2f}%,96% {{ opacity:1; transform:none; }} "
+              "100% { opacity:0; } }")
+    return f"animation:{ad} {T}s ease {BIR}"
+
+
+def _sayac(kf: list, ad: str, degerler: list, anlar: list, T: float) -> str:
+    """Degerleri verilen saniyelerde sirayla gosteren sayac; anlar[i], degerler[i + 1]'in belirdigi an."""
+    sinirlar = [0.0] + [a / T * 100 for a in anlar] + [100.0]
+    spanlar = ""
+    for i, d in enumerate(degerler):
+        bas, son = sinirlar[i], sinirlar[i + 1]
+        kare = f"0% {{ opacity:{1 if i == 0 else 0}; }} "
+        if i:
+            kare += f"{bas:.2f}% {{ opacity:1; }} "
+        if i < len(degerler) - 1:
+            kare += f"{son:.2f}% {{ opacity:0; }} "
+        kf.append(f"@keyframes {ad}{i} {{ {kare}}}")
+        spanlar += f'<span style="animation:{ad}{i} {T}s step-end {BIR}">{d}</span>'
+    return f'<span class="k-sayac">{spanlar}</span>'
+
+
+def _huni(once, sonra, tekrar, bos, hatali):
+    """Ham satir -> temiz satir: tekrarlar dokulurken cubuk daralir ve sayac iner (gercek sayilar)."""
+    T, bas, bit, kare = 10.0, 1.2, 3.8, 20
+    kayip, oran = once - sonra, 100 * sonra / once
+    kf = []
+    anlar = [bas + (bit - bas) * (i + 1) / kare for i in range(kare)]
+    inen = _sayac(kf, "k-hi", [_n(once - kayip * i / kare) for i in range(kare)] + [_n(sonra)], anlar, T)
+    p0, p1 = bas / T * 100, bit / T * 100
+    kf.append(f"@keyframes k-hdar {{ 0%,{p0:.2f}% {{ width:100%; background:#9CA3AF; }} "
+              f"{p1:.2f}%,96% {{ width:{oran:.1f}%; background:{VURGU}; }} 100% {{ width:100%; background:#9CA3AF; }} }}")
+    satirlar = []
+    if tekrar:
+        silinen = _sayac(kf, "k-hs", [_n(tekrar * i / kare) for i in range(kare)] + [_n(tekrar)], anlar, T)
+        satirlar.append(f'<div><span class="ok">−</span><b>{silinen}</b> birebir tekrar siliniyor '
+                        f'(%{_d(100 * tekrar / once)})</div>')
+    if kayip - (tekrar or 0) > 0:
+        satirlar.append(f'<div><span class="ok">−</span><b>{_n(kayip - (tekrar or 0))}</b> satır zorunlu alan / etiket '
+                        'kontrolünden geçmedi</div>')
+    if bos:
+        satirlar.append(f'<div style="{_belir(kf, "k-hb", bit + .5, T)}"><span class="ok">✓</span><b>{_n(bos)}</b> '
+                        'boş hücre dolduruldu (satır kaybı yok)</div>')
+    if hatali:
+        satirlar.append(f'<div style="{_belir(kf, "k-ht", bit + 1.5, T)}"><span class="ok">✓</span><b>{_n(hatali)}</b> '
+                        'tipe uymayan değer düzeltildi</div>')
+    # dokulen tekrarlar: yalniz cubuk daralirken gorunur
+    kf.append(f"@keyframes k-hdok {{ 0%,{p0:.2f}% {{ opacity:0; }} {p0 + 2:.2f}%,{p1 - 2:.2f}% {{ opacity:1; }} "
+              f"{p1 + 1:.2f}%,100% {{ opacity:0; }} }}")
+    damla = "".join(f'<i style="left:{oran + 1 + (i * 37 % 100) / 100 * (98 - oran):.1f}%;'
+                    f'animation-delay:{-i * .13:.2f}s"></i>' for i in range(14))
+    son = _belir(kf, "k-hy", bit + .1, T)
+    return (f'<style>{"".join(kf)}</style><div class="k-huni">'
+            f'<div class="b ham" style="width:100%">Ham log<span>{_n(once)} satır</span></div>'
+            f'<div class="dok" style="animation:k-hdok {T}s linear {BIR}">{damla}</div>'
+            '<div class="ara">' + "".join(satirlar) + '</div>'
+            f'<div class="b temiz" style="animation:k-hdar {T}s ease-in-out {BIR}">Temiz veri'
+            f'<span>{inen} satır</span></div>'
+            f'<div class="son" style="{son}">'
+            f'ham verinin %{_d(oran)}\'i kaldı</div></div>')
+
+
+def _pencere_cizimi():
+    """Temsili ornek: tek kaynak IP'nin baglantilari 1 dakikalik pencereye duser, iki ozellik sayilir."""
+    T, bas, ara = 11.0, .6, .95
+    olaylar = [("12:00:04", 80), ("12:00:11", 443), ("12:00:19", 80), ("12:00:27", 22),
+               ("12:00:38", 53), ("12:00:51", 80), ("12:01:07", 80)]
+    kf, kutu1, kutu2, portlar, anlar, port_anlar, gorulen = [], "", "", "", [], [], []
+    for i, (saat, port) in enumerate(olaylar):
+        an = bas + i * ara
+        yeni = port not in gorulen
+        cip = (f'<div class="cip" style="{_belir(kf, f"k-w{i}", an, T)}"><b>{saat}</b>port {port}</div>')
+        if saat.startswith("12:00"):
+            kutu1 += cip
+            anlar.append(an)
+            if yeni:
+                gorulen.append(port)
+                port_anlar.append(an + .25)
+                portlar += f'<span class="k-tag" style="{_belir(kf, f"k-wp{port}", an + .25, T)}">{port}</span>'
+        else:
+            kutu2 += cip
+    n, m = len(anlar), len(gorulen)
+    say_b = _sayac(kf, "k-wb", list(range(n + 1)), anlar, T)
+    say_p = _sayac(kf, "k-wf", list(range(m + 1)), port_anlar, T)
+    sonuc = _belir(kf, "k-ws", bas + len(olaylar) * ara + .4, T)
+    st.markdown(
+        f'<style>{"".join(kf)}</style>'
+        '<div class="k-soru">Aynı kaynak IP\'den gelen bağlantılar dakika dakika kutulanır:</div>'
+        f'<div class="k-pen"><div class="kutu ana"><div class="bl">12:00 penceresi</div><div class="cipler">{kutu1}</div></div>'
+        f'<div class="kutu"><div class="bl">12:01 penceresi</div><div class="cipler">{kutu2}</div></div></div>'
+        f'<div class="k-olc"><div><span>src_baglanti_1dk</span><b>{say_b}</b>bağlantı</div>'
+        f'<div><span>src_farkli_port_1dk</span><b>{say_p}</b>farklı port<div class="pl">{portlar}</div></div></div>'
+        f'<div class="k-win" style="{sonuc}">12:00 penceresindeki {n} satırın hepsine yazılır: bağlantı = {n}, '
+        f'farklı port = {m} (aynı port bir kez sayılır)</div>'
+        '<div class="k-cap" style="margin-top:6px">Temsili örnek: saatler ve portlar anlatım için seçildi.</div>',
+        unsafe_allow_html=True)
+
+
+def _sentetik_cizimi(gercek: float, toplam: float, gun: float | None):
+    """5M setinin uretimi: kopyala, zamanda kaydir, sayilari oynat, is_synthetic = 1 damgala."""
+    T = 12.0
+    adimlar = [(.8, "1 · kopyala"), (2.8, "2 · zamanda kaydır"), (4.8, "3 · sayıları ~%1 oynat"),
+               (6.8, "4 · damgala")]
+    kay = int(round(gun)) if gun else 27
+    ornek = [(1, 528, 531), (3, 132, 131), (5, 1470, 1458)]
+    kf = []
+
+    def doner(ad, an, once, sonra):
+        """an saniyesinde eski deger yukari kayar, yenisi vurgulu gelir."""
+        p = an / T * 100
+        kf.append(f"@keyframes {ad}e {{ 0%,{p:.2f}% {{ opacity:1; transform:none; }} {p + 3:.2f}%,96% "
+                  "{ opacity:0; transform:translateY(-12px); } 100% { opacity:1; } }")
+        return (f'<span class="don"><span style="animation:{ad}e {T}s ease {BIR}">{once}</span>'
+                f'<span class="y" style="{_belir(kf, ad + "y", an + .15, T)}">{sonra}</span></span>')
+
+    govde = "".join(f'<tr><td>gerçek</td><td>{g}. gün</td><td>{b}</td><td>0</td></tr>' for g, b, _ in ornek)
+    for i, (g, b, c) in enumerate(ornek):
+        govde += (f'<tr class="kop" style="{_belir(kf, f"k-sk{i}", adimlar[0][0] + i * .25, T)}"><td>kopya</td>'
+                  f'<td>{doner(f"k-sz{i}", adimlar[1][0] + i * .2, f"{g}. gün", f"{g + kay}. gün")}</td>'
+                  f'<td>{doner(f"k-sb{i}", adimlar[2][0] + i * .2, b, c)}</td>'
+                  f'<td>{doner(f"k-sd{i}", adimlar[3][0] + i * .2, 0, 1)}</td></tr>')
+    rozet = ""
+    for i, (an, ad) in enumerate(adimlar):
+        p = an / T * 100
+        kf.append(f"@keyframes k-sa{i} {{ 0%,{p:.2f}% {{ background:#F3F4F6; color:#6B7280; transform:none; }} "
+                  f"{p + 2:.2f}% {{ background:{VURGU}; color:#FFFFFF; transform:scale(1.08); }} "
+                  f"{p + 4:.2f}%,96% {{ background:{VURGU}; color:#FFFFFF; transform:none; }} "
+                  "100% { background:#F3F4F6; color:#6B7280; } }")
+        rozet += f'<span style="animation:k-sa{i} {T}s ease {BIR}">{ad}</span>'
+    sentetik = toplam - gercek
+    kopya = int(-(-toplam // gercek)) - 1
+    pg = 100 * gercek / toplam
+    p0 = 8.4 / T * 100
+    kf.append(f"@keyframes k-scub {{ 0%,{p0:.2f}% {{ width:0; }} {p0 + 12:.2f}%,96% {{ width:{100 - pg:.1f}%; }} "
+              "100% { width:0; } }")
+    son = _belir(kf, "k-sson", 9.9, T)
+    st.markdown(
+        f'<style>{"".join(kf)}</style><div class="k-adimlar">{rozet}</div>'
+        '<table class="k-tbl k-sent"><tr><th></th><th>zaman</th><th>sbytes</th><th>is_synthetic</th></tr>'
+        f'{govde}</table>'
+        f'<div class="k-bes"><div class="g" style="width:{pg:.1f}%">gerçek {_n(gercek)}</div>'
+        f'<div class="s" style="animation:k-scub {T}s ease-in-out {BIR}">sentetik {_n(sentetik)}</div></div>'
+        f'<div class="k-win" style="{son}">{kopya} kopya = {_n(kopya * gercek)} satır üretildi, içinden '
+        f'{_n(sentetik)} tanesi rastgele alındı → toplam {_n(toplam)}</div>'
+        f'<div class="k-cap" style="margin-top:6px">Satır değerleri temsili; toplamlar gerçek. Zaman kaydırma adımı '
+        f'verinin kendi süresi (≈{kay} gün).</div>',
+        unsafe_allow_html=True)
+
+
+def adim_temizlik(proje: Path, V: dict):
+    raw = proje / "data" / "raw"
+    once, sonra = _kal(V, "satir"), _kal(V, "satir", "sonra")
+    tekrar, bos, hatali = _kal(V, "tekrar_eden_satir"), _kal(V, "eksik_hucre"), _kal(V, "hatali_tip")
+    sinif = len(V["dag"]) if V["dag"] is not None else None
+    oran = 100 * tekrar / once if once and tekrar is not None else None
+    _baslik("Veri kirli geldi: tekrarlar, boşluklar, yazım farkları")
+    _serit(("SORUN", f"Satırların %{_g(oran, _d) or YOK}'i birebir tekrar, {_g(bos, lambda x: _d(x / 1e6))} "
+                     "milyon hücre boş, aynı sınıf farklı yazılmış."),
+           ("NE YAPTIM", "Tekrarları sildim, boşlukları doldurdum, sınıf adlarını tek yazıma indirdim; her "
+                         "kontrolü önce ve sonra ölçtüm."))
+    sol, sag = _govde()
+    with sol:
+        t1, t2 = st.tabs(["Önce / sonra", "▶ Canlı: ham yazımlar"])
+        with t1:
+            kal = V["kal"]
+            if kal is None:
+                _yok("kalite_once_sonra.csv")
+            else:
+                if once and sonra is not None:
+                    st.markdown(_huni(once, sonra, tekrar, bos, hatali), unsafe_allow_html=True)
+                satirlar = [
+                    ("Satır sayısı", "satir", f"−{_n(once - sonra)} satır"),
+                    ("Birebir tekrar eden satır", "tekrar_eden_satir", "tek kopya bırakıldı"),
+                    ("Boş (eksik) hücre", "eksik_hucre", "port → -1 · sayı → 0 · metin → “-”"),
+                    ("Tipe uymayan değer", "hatali_tip", "<code>try_cast</code> ile bulundu"),
+                    ("NaN / Infinity", "nan_inf", "kontrol edildi"),
+                    ("label ↔ attack_cat çelişkisi", "etiket_tutarsiz", "kontrol edildi"),
+                ]
+                govde = "".join(
+                    f'<tr><td>{ad}</td><td class="num b">{_n(kal.loc[k, "once"])}</td>'
+                    f'<td class="num g">{_n(kal.loc[k, "sonra"])}</td><td class="how">{ne}</td></tr>'
+                    for ad, k, ne in satirlar if k in kal.index)
+                st.markdown('<table class="k-tbl"><tr><th>Kontrol</th><th style="text-align:right">Önce</th>'
+                            '<th style="text-align:right">Sonra</th><th>Ne yapıldı</th></tr>' + govde + '</table>',
+                            unsafe_allow_html=True)
+        with t2:
+            ham_dosyalar = tuple(str(raw / f"UNSW-NB15_{i}.csv") for i in range(1, 5))
+            if not all(Path(p).exists() for p in ham_dosyalar):
+                _yok("Ham CSV dosyaları")
+            else:
+                etiket = f"▶  4 ham dosyada attack_cat sütununu tara ({_n(once)} satır)" if once else \
+                    "▶  4 ham dosyada attack_cat sütununu tara"
+                if st.button(etiket, type="primary", key="k_tara"):
+                    cubuk = st.progress(0.0)
+
+                    def ilerleme(sira, okunan):
+                        durum = (f"{sira + 1}. dosya okunuyor" if sira < len(ham_dosyalar) else "yazımlar sayılıyor")
+                        cubuk.progress(sira / len(ham_dosyalar), text=f"{durum}… · okunan satır: {_n(okunan)}")
+
+                    sonuc = _ham_attack_cat_say(ham_dosyalar, ilerleme)
+                    cubuk.empty()
+                    st.session_state["k_tarama"] = sonuc
+                    st.session_state["k_tarama_no"] = st.session_state.get("k_tarama_no", 0) + 1
+                if "k_tarama" in st.session_state:
+                    ham, n, sure = st.session_state["k_tarama"]
+                    no = st.session_state["k_tarama_no"]
+                    sorunlu = [v for v in ham.index if v.startswith("' ") or v.endswith(" '") or v == "'Backdoor'"
+                               or v == "(boş)"]
+                    st.markdown(f"<style>@keyframes k-tarandi{no} {{ from {{ background:#2E6F40; color:#FFFFFF; }} "
+                                f"to {{ background:#F0FDF4; color:#111827; }} }}</style>"
+                                f'<div style="font-size:21px;font-weight:700;border-radius:10px;padding:8px 14px;'
+                                f'margin-bottom:10px;background:#F0FDF4;animation:k-tarandi{no} 1.8s ease">'
+                                f'✓ {no}. tarama bitti: {_n(n)} satır · {_d(sure)} sn · {len(ham)} farklı yazım</div>',
+                                unsafe_allow_html=True)
+                    st.markdown("Sorunlu olanlar: " + "".join(
+                        f'<span class="k-tag">{html.escape(v)}&nbsp;·&nbsp;{_n(ham[v])}</span>' for v in sorunlu),
+                        unsafe_allow_html=True)
+                    st.markdown(f'<div class="k-win">{len(ham)} farklı yazım → {sinif or YOK} temiz sınıf</div>',
+                                unsafe_allow_html=True)
+                    with st.expander("Bütün ham değerler"):
+                        st.dataframe(ham.rename_axis("ham değer").reset_index(name="satır"),
+                                     hide_index=True, width="stretch")
+    with sag:
+        _neden("Tekrar eden satırları neden sildim?",
+               "49 alanın zaman damgası dahil birebir aynı olması, aynı bağlantının iki kez kaydedildiğini gösterir. "
+               "Silmeseydim aynı kayıt hem eğitim hem test verisine düşer, model başarısı yapay olarak yüksek çıkardı.")
+        _kod(KOD_TEMIZLIK)
+    _sayilar([
+        ("Temiz satır", _g(sonra, _n), f"önce {_g(once, _n) or YOK}"),
+        ("Silinen tekrar", _g(tekrar, _n), f"satırların %{_g(oran, _d) or YOK}'i"),
+        ("Doldurulan boş hücre", _g(bos, _n), "sonra: 0"),
+        ("Düzeltilen tip", _g(hatali, _n), "sonra: 0"),
+        ("Spark: temizlik", _g(_olc(V, "temizlik_count"), _s), "temizle + count"),
+    ], "kalite_once_sonra.csv · kubra_olcumler.csv")
+
+
+def adim_dagilim(proje: Path, V: dict):
+    dag = V["dag"]
+    top, nrm = _normal(V)
+    yuzde = 100 * nrm / top if top else None
+    mn = dag.loc[dag["count"].idxmin()] if dag is not None else None
+    _baslik(f"Trafiğin %{_g(yuzde, _d) or YOK}'i normal: saldırılar samanlıkta iğne")
+    _serit(("SORUN", "Model hangi sınıfı ne kadar görecek? Az görülen sınıfı öğrenmek zordur."),
+           ("NE YAPTIM", 'Temiz veride her sınıfı saydım: <code>groupBy("attack_cat").count()</code>.'))
+    sol, sag = _govde()
+    with sol:
+        a, b, _ = st.columns([1, 1, 1.4])
+        log = a.toggle("Logaritmik ölçek", value=False, key="k_log")
+        normalsiz = b.toggle("Normal'i gizle", value=False, key="k_nrm")
+    with sag:
+        _neden("Neden sınıf dağılımına baktım?",
+               f"Her kayda “normal” diyen bir model bile %{_g(yuzde, _d) or YOK} doğruluk alır ama tek bir saldırıyı "
+               "yakalayamaz. Bu yüzden ekip accuracy yerine Precision, Recall ve F1 kullanıyor (Ali'nin bölümü).")
+        _kod(KOD_DAGILIM)
+    with sol:
+        if dag is None:
+            _yok("sinif_dagilimi.csv")
+        else:
+            veri = (dag if not normalsiz else dag[dag.attack_cat != "Normal"]).copy()
+            veri["taban"] = 1
+            veri["etiket"] = veri["count"].map(_n)
+            veri["oran"] = veri["oran_%"].map(lambda v: f"%{_d(v, 2)}")
+            ymax = float(veri["count"].max())
+            eksen = alt.Axis(labelFontSize=16, titleFontSize=17, labelExpr=TR_EKSEN)
+            y_enc = (alt.Y("count:Q", title="kayıt sayısı (log)", axis=eksen,
+                           scale=alt.Scale(type="log", domain=[1, ymax * 3]))
+                     if log else
+                     alt.Y("count:Q", title="kayıt sayısı", axis=eksen, scale=alt.Scale(domain=[0, ymax * 1.15])))
+            enc = dict(
+                x=alt.X("attack_cat:N", sort=SINIF_SIRASI, title=None,
+                        axis=alt.Axis(labelAngle=-25, labelFontSize=17, labelOverlap=False)),
+                y=y_enc, color=_bar_renk("attack_cat"),
+                tooltip=[alt.Tooltip("attack_cat", title="sınıf"), alt.Tooltip("etiket", title="kayıt"),
+                         alt.Tooltip("oran", title="oran")])
+            if log:
+                enc["y2"] = alt.Y2("taban:Q")
+            g = alt.Chart(veri).mark_bar(cornerRadiusTopLeft=4, cornerRadiusTopRight=4).encode(**enc)
+            yazi = alt.Chart(veri).mark_text(dy=-9, fontSize=15, fontWeight="bold").encode(
+                x=alt.X("attack_cat:N", sort=SINIF_SIRASI), y=y_enc, text="etiket:N")
+            # "buraya bak" isaretleri: en nadir sinif ve Normal'in payi
+            nadir = veri.loc[veri["count"].idxmin()]
+            isaret = [{"attack_cat": nadir.attack_cat, "count": nadir["count"] * 12 if log else
+                       nadir["count"] + ymax * 0.18, "t": "en nadir sınıf\n▼", "renk": "#111827"}]
+            if not normalsiz and yuzde is not None:
+                n_say = float(veri.loc[veri.attack_cat == "Normal", "count"].iloc[0])
+                isaret.append({"attack_cat": "Normal", "count": n_say ** 0.5 if log else n_say / 2,
+                               "t": f"%{_d(yuzde)}\nnormal", "renk": "#FFFFFF"})
+            ok = alt.Chart(pd.DataFrame(isaret)).mark_text(fontSize=17, fontWeight="bold", lineBreak="\n",
+                                                          baseline="bottom").encode(
+                x=alt.X("attack_cat:N", sort=SINIF_SIRASI), y=y_enc, text="t:N",
+                color=alt.Color("renk:N", scale=None))
+            st.altair_chart((g + yazi + ok).properties(height=330).configure(background="#FFFFFF"), width="stretch")
+    canli = None
+    pq = proje / "data" / "parquet" / "unsw_nb15_clean"
+    if pq.exists() and dag is not None:
+        say, sure = _canli_sinif_say(str(pq))
+        ayni = all(say.get(r.attack_cat) == r["count"] for _, r in dag.iterrows())
+        canli = (_s(sure, 2), "CSV ile birebir aynı" if ayni else "CSV'deki sayılardan farklı!")
+    _sayilar([
+        ("Temiz satır", _g(top, _n), f"{len(dag) if dag is not None else YOK} sınıf"),
+        ("Normal", _g(yuzde, lambda x: f"%{_d(x, 2)}"), f"{_g(nrm, _n) or YOK} kayıt"),
+        ("Saldırı", _g(100 - yuzde if yuzde is not None else None, lambda x: f"%{_d(x, 2)}"),
+         f"{_g(top - nrm if top else None, _n) or YOK} kayıt"),
+        ("En nadir sınıf", mn.attack_cat if mn is not None else None,
+         f"sadece {_n(mn['count'])} kayıt" if mn is not None else ""),
+        ("Canlı sayım (Parquet)", canli[0] if canli else None, canli[1] if canli else ""),
+    ], "sinif_dagilimi.csv · data/parquet/unsw_nb15_clean", vurgu=1)
 
 
 def _sutun_cizimi(satir=6, sutun=14, secili=(3, 9)):
-    """CSV: her satir butun olarak okunur · Parquet: yalniz gereken sutunlar okunur."""
-    stil = f'grid-template-columns: repeat({sutun}, 1fr);'
-    csv = "".join('<div class="c"></div>' for _ in range(satir * sutun))
-    pq = "".join(f'<div class="{"p" if j in secili else ""}"></div>' for _ in range(satir) for j in range(sutun))
-    c1, c2 = st.columns(2)
-    with c1:
-        st.markdown(f'<div class="k-fmt"><div class="t" style="color:{TURUNCU}">CSV · satır satır saklar</div>'
-                    f'<div class="k-grid" style="{stil}">{csv}</div>'
-                    '<div class="s">2 sütun lazım olsa bile her satır baştan sona okunur ve '
-                    '49 alanın hepsi metinden sayıya çevrilir.</div></div>', unsafe_allow_html=True)
-    with c2:
-        st.markdown(f'<div class="k-fmt"><div class="t" style="color:{MAVI}">Parquet · sütun sütun saklar</div>'
-                    f'<div class="k-grid" style="{stil}">{pq}</div>'
-                    '<div class="s">Sadece istenen sütunlar diskten okunur (<b>column pruning</b>). '
-                    'Aynı tipteki değerler yan yana durduğu için iyi sıkışır, şema dosyanın içindedir.</div></div>',
-                    unsafe_allow_html=True)
+    """Temsili okuma animasyonu: CSV butun hucreleri sirayla okur, Parquet yalniz gereken iki sutunu.
+
+    Sure olcumu degil, okunan veri miktarini gosterir. Bir kez CSS ile oynar; sayaclar @property ile sayar."""
+    T, bas, adim_csv, adim_pq = 9.0, 0.5, 0.075, 0.16
+    toplam, gerekli = satir * sutun, satir * len(secili)
+    yuzde = lambda sn: sn / T * 100
+    bit_csv, bit_pq = bas + toplam * adim_csv, bas + satir * adim_pq
+    kf = []
+
+    def hucre(ad, an, son):
+        """an saniyesinde parlayip son rengine donen, dongu sonunda sonen hucre."""
+        p0 = yuzde(an)
+        kf.append(f"@keyframes {ad} {{ 0%,{p0:.2f}% {{ background:#F3F4F6; transform:none; }} "
+                  f"{p0 + .6:.2f}% {{ background:#111827; transform:scale(1.28); }} "
+                  f"{p0 + 3:.2f}%,95% {{ background:{son}; transform:none; }} 100% {{ background:#F3F4F6; }} }}")
+
+    csv = ""
+    for i in range(toplam):
+        lazim = i % sutun in secili
+        hucre(f"k-c{i}", bas + i * adim_csv, VURGU if lazim else GRI)
+        csv += f'<div style="animation:k-c{i} {T}s linear {BIR}"></div>'
+    for r in range(satir):
+        hucre(f"k-p{r}", bas + r * adim_pq, VURGU)
+    pq = "".join(f'<div style="animation:k-p{r} {T}s linear {BIR}"></div>' if j in secili else '<div class="atla"></div>'
+                 for r in range(satir) for j in range(sutun))
+
+    for ad, son, bit in (("csv", toplam, bit_csv), ("pq", gerekli, bit_pq)):
+        kf.append(f"@keyframes k-say-{ad} {{ 0%,{yuzde(bas):.2f}% {{ --k-n:0; }} {yuzde(bit):.2f}%,95% {{ --k-n:{son}; }} "
+                  "100% { --k-n:0; } }")
+        p1 = yuzde(bit)
+        kf.append(f"@keyframes k-bit-{ad} {{ 0%,{p1:.2f}% {{ opacity:0; transform:scale(.6); }} "
+                  f"{p1 + 2:.2f}% {{ opacity:1; transform:scale(1.12); }} {p1 + 4:.2f}%,95% {{ opacity:1; transform:none; }} "
+                  "100% { opacity:0; } }")
+
+    kolon = f"grid-template-columns:repeat({sutun}, 1fr)"
+    adlar = "".join(f'<span style="grid-column:{j + 1};grid-row:1">{ad}</span>'
+                    for j, ad in zip(secili, ("attack_cat", "sbytes")))
+
+    def panel(ad, baslik, hucreler, rozet, aciklama, renk):
+        return (f'<div class="k-fmt"><div class="t" style="color:{renk}">{baslik}</div>'
+                f'<div class="k-kolad" style="{kolon}">{adlar}</div>'
+                f'<div class="k-grid" style="{kolon}">{hucreler}</div>'
+                f'<div class="k-durum"><div class="say">okunan: <b style="animation:k-say-{ad} {T}s linear {BIR}">'
+                f'</b> / {toplam} hücre</div><span class="rz {ad}" style="animation:k-bit-{ad} {T}s ease {BIR}">{rozet}'
+                f'</span></div><div class="s">{aciklama}</div></div>')
+
+    st.markdown(
+        "<style>" + "".join(kf) + "</style>"
+        '<div class="k-soru">Soruya <b>yalnız 2 sütun</b> lazım. İki format ne kadar veri okuyor?</div>'
+        '<div class="k-iki">'
+        + panel("csv", "CSV · satır satır saklar", csv, f"{toplam - gerekli} hücre boşa",
+                "Her satır baştan sona okunur; 49 alanın hepsi metinden sayıya çevrilir.", "#111827")
+        + panel("pq", "Parquet · sütun sütun saklar", pq, "✓ boşa okuma yok",
+                "Yalnız istenen sütunlar okunur (<b>column pruning</b>); aynı tip değerler yan yana, iyi sıkışır.", VURGU)
+        + '</div><div class="k-lej"><span style="background:#2E6F40;margin-left:0"></span>gereken veri'
+          '<span style="background:#9CA3AF"></span>boşa okunan<span style="background:#111827"></span>şu an okunan</div>'
+          '<div class="k-cap">Temsili çizim (6 satır, 14 sütun): okunan veri miktarını gösterir, süre ölçümü değildir.</div>',
+        unsafe_allow_html=True)
 
 
-def adim_format(res: Path, proje: Path):
-    _baslik("Aynı veri, iki format: CSV mi Parquet mi?",
-            "Temizlenmiş 2.059.414 kayıt hem CSV hem Parquet olarak yazıldı")
-    fmt = _csv(res / "csv_vs_parquet.csv", index_col=0)
+def adim_format(proje: Path, V: dict):
     csv_yol = proje / "data" / "csv" / "unsw_nb15_clean_csv"
     pq_yol = proje / "data" / "parquet" / "unsw_nb15_clean"
-    if fmt is not None:
-        oran = fmt.loc["CSV", "disk_mb"] / fmt.loc["Parquet", "disk_mb"]
-        _serit("Ekip aynı veriyi defalarca okuyacak. Hangi format daha az yer kaplar, sorguya daha hızlı cevap verir?",
-               "Aynı temiz veriyi iki formatta yazdım; boyutu ve okuma sürelerini ölçtüm "
-               "(Burhan ile ortak).",
-               f"Parquet diskte <b>{_d(oran)} kat küçük</b>. Hız farkını aşağıda canlı ölçüyoruz.")
-        c = st.columns([1, 1, 1.2])
-        with c[0]: _kart("CSV (diskte)", f"{_n(fmt.loc['CSV','disk_mb'])} MB", "düz metin, satır satır")
-        with c[1]: _kart("Parquet (diskte)", f"{_n(fmt.loc['Parquet','disk_mb'])} MB", "sütun bazlı + Snappy sıkıştırma", "g")
-        with c[2]: _kart("Kazanç", f"{_d(oran)} kat küçük",
-                         f"%{_n(100 * (1 - 1 / oran))} daha az disk", "g")
-    st.write("")
-    _sutun_cizimi()
-    st.write("")
-    st.markdown("#### Canlı yarış: *“Her saldırı türünde ortalama kaç bayt gönderiliyor?”*  (49 sütundan sadece 2'si gerekli)")
-    if not (csv_yol.exists() and pq_yol.exists()):
-        _yok("data/csv ve data/parquet klasörleri")
+    csv_mb, pq_mb = _fmt(V, "CSV", "disk_mb"), _fmt(V, "Parquet", "disk_mb")
+    kat = csv_mb / pq_mb if csv_mb and pq_mb else None
+    q_csv, q_pq = _fmt(V, "CSV", "iki_sutun_sorgu_sn"), _fmt(V, "Parquet", "iki_sutun_sorgu_sn")
+    pq_hizli = q_csv is not None and q_pq is not None and q_pq < q_csv
+    temiz = _pq(proje, "unsw_nb15_clean")
+    _baslik("Aynı veri, iki format: CSV mi Parquet mi?")
+    _serit(("SORUN", "Ekip aynı veriyi defalarca okuyacak: hangi format daha az yer kaplar, daha hızlı cevap verir?"),
+           ("NE YAPTIM", "Temiz veriyi iki formatta yazdım; boyutu ve okuma sürelerini Spark'ta 3 tekrarla ölçtüm "
+                         "(Burhan ile ortak)."))
+    sol, sag = _govde()
+    with sol:
+        t1, t2, t3 = st.tabs(["Nasıl saklar?", "▶ Canlı yarış", "Spark ölçümü"])
+        with t1:
+            _sutun_cizimi()
+        with t2:
+            st.markdown("Soru: *“Her saldırı türünde ortalama kaç bayt gönderiliyor?”* "
+                        "49 sütundan sadece 2'si gerekli.")
+            if not (csv_yol.exists() and pq_yol.exists()):
+                _yok("data/csv ve data/parquet klasörleri")
+            else:
+                if st.button("▶  Yarışı başlat", type="primary", key="k_yaris"):
+                    with st.spinner("Parquet okunuyor…"):
+                        t_pq, n_pq, sonuc = _yaris(pq_yol, "parquet")
+                    with st.spinner("CSV okunuyor…"):
+                        t_csv, n_csv, _ = _yaris(csv_yol, "csv")
+                    st.session_state["k_yaris_sonuc"] = (t_csv, n_csv, t_pq, n_pq, sonuc)
+                    st.session_state["k_yaris_no"] = st.session_state.get("k_yaris_no", 0) + 1
+                if "k_yaris_sonuc" in st.session_state:
+                    t_csv, n_csv, t_pq, n_pq, sonuc = st.session_state["k_yaris_sonuc"]
+                    st.markdown(_yaris_html(t_csv, t_pq, n_pq, st.session_state.get("k_yaris_no", 0)),
+                                unsafe_allow_html=True)
+        with t3:
+            f = V["fmt"]
+            if f is None:
+                _yok("csv_vs_parquet.csv")
+            else:
+                satirlar = [("Diskte boyut (MB)", "disk_mb", 2), ("Yazma (sn)", "yazma_sn", 1),
+                            ("Satır sayma (sn)", "count_sn", 1), ("Tüm sütunları tarama (sn)", "tam_tarama_sn", 1),
+                            ("2 sütunlu sorgu (sn)", "iki_sutun_sorgu_sn", 2),
+                            ("inferSchema ile okuma (sn)", "inferSchema_okuma_sn", 1)]
+                govde = ""
+                for ad, k, h in satirlar:
+                    a, b = _fmt(V, "CSV", k), _fmt(V, "Parquet", k)
+                    ka = "g" if a is not None and b is not None and a < b else ""
+                    kb = "g" if a is not None and b is not None and b < a else ""
+                    govde += (f'<tr><td>{ad}</td><td class="num {ka}">{_g(a, _d, h) or "—"}</td>'
+                              f'<td class="num {kb}">{_g(b, _d, h) or "—"}</td></tr>')
+                st.markdown('<table class="k-tbl"><tr><th>Spark · 3 tekrar, medyan</th>'
+                            '<th style="text-align:right">CSV</th><th style="text-align:right">Parquet</th></tr>'
+                            + govde + '</table><div class="k-cap" style="margin-top:6px">Yeşil: o satırda daha '
+                            'iyi olan format · “—”: ölçülmedi</div>', unsafe_allow_html=True)
+    with sag:
+        if pq_hizli:
+            metin = (f"Parquet sütun bazlı saklar; sorgu yalnız gereken sütunları okur ve veri diskte "
+                     f"{_g(kat, _d) or YOK} kat az yer kaplar. Spark ölçümümüzde 2 sütunlu sorgu da Parquet'te "
+                     f"{_d(q_csv / q_pq)} kat hızlı çıktı.")
+        else:
+            metin = (f"Parquet diskte {_g(kat, _d) or YOK} kat az yer kaplar ve şemayı içinde taşır, tip hatası "
+                     "riski kalmaz. Tek makinedeki Spark ölçümünde ise 2 sütunlu sorgu CSV'de daha hızlıydı"
+                     + (f" ({_s(q_csv)} ve {_s(q_pq)})" if q_csv is not None and q_pq is not None else "")
+                     + "; bu yüzden kazancı hızda değil diskte ve güvenilirlikte görüyorum.")
+        _neden("Neden Parquet?", metin)
+        _kod(KOD_FORMAT)
+    yaris = st.session_state.get("k_yaris_sonuc")
+    _sayilar([
+        ("Satır · sütun", f"{_n(temiz['satir'])} · {temiz['sutun']}" if temiz else None, "temiz veri"),
+        ("CSV diskte", _g(csv_mb, _m, 0), "düz metin"),
+        ("Parquet diskte", _g(pq_mb, _m, 0), f"{_g(kat, _d) or YOK} kat küçük"),
+        ("Spark: 2 sütunlu sorgu", f"{_d(q_csv, 1)} · {_d(q_pq, 1)} sn" if q_csv and q_pq else None,
+         "CSV · Parquet"),
+        ("Canlı yarış (pyarrow)", f"{_d(yaris[0], 1)} · {_d(yaris[2], 1)} sn" if yaris else None,
+         "CSV · Parquet" if yaris else ""),
+    ], "csv_vs_parquet.csv · data/parquet · canlı ölçüm", vurgu=2)
+
+
+def adim_boyut(proje: Path, V: dict):
+    b = V["boy"]
+    temiz_satir = _kal(V, "satir", "sonra")
+    sent = float(b["sentetik"].sum()) if b is not None else None
+    oranlar = (float(b["saldiri_%"].min()), float(b["saldiri_%"].max())) if b is not None else None
+    oran_txt = (f"%{_d(oranlar[0], 2)}" if oranlar[0] == oranlar[1] else
+                f"%{_d(oranlar[0], 2)} – %{_d(oranlar[1], 2)}") if oranlar else None
+    _baslik("3 deney boyutu: 100 bin · 1 milyon · 5 milyon")
+    _serit(("SORUN", f"Ekip, veri büyüdükçe süre ve belleğin nasıl değiştiğini ölçecek; temiz gerçek veri "
+                     f"{_g(temiz_satir, _n) or YOK} satır, 5 milyona yetmiyor."),
+           ("NE YAPTIM", "100k ve 1M'yi gerçek veriden <b>seed = 42</b> ile seçtim. 5M için gerçek veriyi zamanda "
+                         "kaydırıp ±%1 gürültü ekledim."))
+    sol, sag = _govde()
+    with sol:
+        if b is None:
+            _yok("veri_boyutlari.csv")
+        else:
+            t0, t1, t2 = st.tabs(["5M nasıl üretildi?", "Gerçek / sentetik", "▶ Canlı: seti aç"])
+            with t0:
+                bes = b.loc[b["sentetik"] > 0]
+                if bes.empty:
+                    _yok("sentetik set (veri_boyutlari.csv)")
+                else:
+                    tp = _pq(proje, "unsw_nb15_clean", zaman=True)
+                    gun = (tp["t1"] - tp["t0"]) / 86400 if tp and "t0" in tp else None
+                    r = bes.iloc[0]
+                    _sentetik_cizimi(float(r["gercek"]), float(r["gercek"] + r["sentetik"]), gun)
+            with t1:
+                uzun = b.melt(id_vars="set", value_vars=["gercek", "sentetik"], var_name="tür", value_name="kayıt")
+                uzun["tür"] = uzun["tür"].map({"gercek": "gerçek", "sentetik": "sentetik"})
+                uzun["etiket"] = uzun["kayıt"].map(_n)
+                y_set = alt.Y("set:N", title=None, sort=list(b["set"]),
+                              axis=alt.Axis(labelFontSize=18, labelExpr="replace(datum.value, '_SENTETIK', '')"))
+                cubuk = alt.Chart(uzun).mark_bar().encode(
+                    y=y_set,
+                    x=alt.X("kayıt:Q", title="kayıt", axis=alt.Axis(labelFontSize=15, titleFontSize=16,
+                                                                     labelExpr=TR_EKSEN)),
+                    color=alt.Color("tür:N", scale=alt.Scale(domain=["gerçek", "sentetik"], range=[VURGU, "#D1D5DB"]),
+                                    legend=alt.Legend(title=None, labelFontSize=17, orient="top")),
+                    tooltip=["set", "tür", alt.Tooltip("etiket", title="kayıt")])
+                # "buraya bak": kucuk setlerde cubugun sonunda, sentetik sette iki parcanin icinde yazi
+                isaret = []
+                for _, r in b.iterrows():
+                    if r["sentetik"] > 0:
+                        isaret.append({"set": r["set"], "x": r["gercek"] / 2, "t": f"gerçek {_n(r['gercek'])}",
+                                       "renk": "#FFFFFF", "hiza": "center"})
+                        isaret.append({"set": r["set"], "x": r["gercek"] + r["sentetik"] / 2,
+                                       "t": f"sentetik {_n(r['sentetik'])} · is_synthetic = 1",
+                                       "renk": "#111827", "hiza": "center"})
+                    else:
+                        isaret.append({"set": r["set"], "x": r["satir"], "t": f"  {_n(r['satir'])} · tamamı gerçek",
+                                       "renk": "#111827", "hiza": "left"})
+                isd = pd.DataFrame(isaret)
+                katman = cubuk
+                for (hiza, renk), p_ in isd.groupby(["hiza", "renk"]):
+                    # renk sabit verilir: cubuklarin renk olcegiyle karismasin
+                    katman += alt.Chart(p_).mark_text(fontSize=17, fontWeight="bold", align=hiza, color=renk).encode(
+                        y=y_set, x=alt.X("x:Q", stack=None), text="t:N")
+                st.altair_chart(katman.properties(height=250).configure(background="#FFFFFF"), width="stretch")
+                st.markdown('<div class="k-note"><b>Sınırlama:</b> 5M seti sistemin <b>ölçeklenebilirliğini</b> '
+                            '(süre, bellek) ölçmek içindir; modelin yeni saldırıları tanıyıp tanımadığını değil.</div>',
+                            unsafe_allow_html=True)
+            with t2:
+                yollar = {r["set"].replace("_SENTETIK", " (sentetik)"): r["klasor"] for _, r in b.iterrows()}
+                c1, c2 = st.columns([2, 1], vertical_alignment="center")
+                secim = c1.radio("Set", list(yollar), horizontal=True, label_visibility="collapsed", key="k_set")
+                yol = proje / yollar[secim]
+                if not yol.exists():
+                    _yok(yollar[secim])
+                elif c2.button("▶  Oku", type="primary", key="k_oku", width="stretch"):
+                    import pyarrow.dataset as ds
+                    t0 = time.perf_counter()
+                    d = ds.dataset(str(yol), format="parquet")
+                    df = d.to_table(columns=["is_synthetic", "label"]).to_pandas()
+                    sure = time.perf_counter() - t0
+                    st.markdown(f'<div class="k-win">{_n(len(df))} satır · {_n((df.is_synthetic == 0).sum())} gerçek '
+                                f'· {_n(df.is_synthetic.sum())} sentetik · {_d(sure, 2)} sn</div>',
+                                unsafe_allow_html=True)
+                    basliklar = {"srcip": "Kaynak IP", "dstip": "Hedef IP", "proto": "Protokol",
+                                 "attack_cat": "Saldırı türü", "label": "Saldırı mı? (0/1)",
+                                 "is_synthetic": "Sentetik mi? (0/1)"}
+                    st.markdown(f'<div class="k-not">{_n(len(df))} satırın tamamı okundu · aşağıda yalnız ilk 4 '
+                                'satır (örnek) · her satır bir ağ bağlantısı · 0 = hayır, 1 = evet</div>',
+                                unsafe_allow_html=True)
+                    ornek = d.head(4, columns=list(basliklar)).to_pandas().rename(columns=basliklar)
+                    st.markdown(ornek.to_html(index=False, border=0, classes="k-ham"), unsafe_allow_html=True)
+    with sag:
+        _neden("5M'yi neden sentetik ürettim?",
+               f"Temiz gerçek veri {_g(temiz_satir, _n) or YOK} satır; 5 milyonluk ölçek deneyine yetmiyordu. "
+               "Sentetik satırları <code>is_synthetic = 1</code> ile işaretledim; 5M'yi yalnız süre ve bellek "
+               "ölçümü için kullanıyoruz, model başarısı için değil.")
+        _kod(KOD_BOYUT)
+    ogeler = []
+    if b is not None:
+        for _, r in b.iterrows():
+            ad = r["set"].replace("_SENTETIK", " (sentetik)")
+            ogeler.append((ad, _m(r["disk_mb"], 1), f"yazma {_s(r['yazma_sn'])} · {_n(r['satir'])} satır"))
     else:
-        if st.button("▶  Yarışı başlat", type="primary", key="k_yaris"):
-            c1, c2 = st.columns(2)
-            with c1:
-                with st.spinner("Parquet okunuyor…"):
-                    t_pq, n_pq, sonuc = _yaris(pq_yol, "parquet")
-                st.session_state["k_pq"] = (t_pq, n_pq)
-            with c2:
-                with st.spinner("CSV okunuyor…"):
-                    t_csv, n_csv, _ = _yaris(csv_yol, "csv")
-                st.session_state["k_csv"] = (t_csv, n_csv)
-            st.session_state["k_sonuc"] = sonuc
-        if "k_pq" in st.session_state and "k_csv" in st.session_state:
-            t_pq, n_pq = st.session_state["k_pq"]
-            t_csv, n_csv = st.session_state["k_csv"]
-            c = st.columns([1, 1, 1.2])
-            with c[0]: _kart("CSV süresi", f"{_d(t_csv, 2)} sn", f"{_n(n_csv)} satır, tüm satır okunup ayrıştırıldı", "r")
-            with c[1]: _kart("Parquet süresi", f"{_d(t_pq, 2)} sn", f"{_n(n_pq)} satır, sadece 2 sütun okundu", "g")
-            with c[2]: _kart("Sonuç", f"{_d(t_csv / max(t_pq, 1e-9))} kat hızlı", "Parquet, aynı sorgu", "g")
-            yaris = pd.DataFrame({"format": ["CSV", "Parquet"], "saniye": [t_csv, t_pq]})
-            yaris["etiket"] = yaris["saniye"].map(lambda v: f"{_d(v, 2)} sn")
-            taban = alt.Chart(yaris).encode(
-                y=alt.Y("format:N", title=None, axis=alt.Axis(labelFontSize=15)),
-                x=alt.X("saniye:Q", title="saniye", axis=alt.Axis(labelFontSize=13, labelExpr="replace(format(datum.value, '.1f'), '.', ',')")))
-            st.altair_chart((taban.mark_bar(height=36).encode(
-                color=alt.Color("format:N", scale=alt.Scale(range=[TURUNCU, MAVI]), legend=None))
-                + taban.mark_text(align="left", dx=6, fontSize=14, fontWeight="bold").encode(text="etiket:N")
-            ).properties(height=130), width="stretch")
-            s = st.session_state["k_sonuc"].rename(columns={"sbytes_mean": "ortalama gönderilen bayt"})
-            s["ortalama gönderilen bayt"] = s["ortalama gönderilen bayt"].round(0).astype(int)
-            with st.expander("Sorgunun cevabı"):
-                st.dataframe(s.sort_values("ortalama gönderilen bayt", ascending=False), hide_index=True, width="stretch")
-    if fmt is not None:
-        with st.expander("Notebook'ta Spark ile ölçülen tablo (3 tekrar, medyan saniye)"):
-            st.dataframe(fmt.rename(columns={
-                "disk_mb": "disk (MB)", "yazma_sn": "yazma (sn)", "count_sn": "satır sayma (sn)",
-                "tam_tarama_sn": "tüm sütunları tarama (sn)", "iki_sutun_sorgu_sn": "2 sütunlu sorgu (sn)",
-                "inferSchema_okuma_sn": "inferSchema ile okuma (sn)"}), width="stretch")
-    _kod(KOD_FORMAT)
+        ogeler = [("100k", None, ""), ("1M", None, ""), ("5M", None, "")]
+    ogeler += [("Sentetik satır", _g(sent, _n), "is_synthetic = 1"),
+               ("Saldırı oranı", oran_txt, "üç sette")]
+    _sayilar(ogeler, "veri_boyutlari.csv", vurgu=len(ogeler) - 1)
 
 
-def adim_boyut(res: Path, proje: Path):
-    _baslik("3 deney boyutu: 100 bin · 1 milyon · 5 milyon",
-            "100k ve 1M gerçek veriden rastgele (seed = 42) · 5M sentetik olarak büyütüldü ve işaretlendi")
-    b = _csv(res / "veri_boyutlari.csv")
-    if b is None:
-        return _yok("veri_boyutlari.csv")
-    _serit("Ekip, veri büyüdükçe süre ve belleğin nasıl değiştiğini ölçecek. Temiz gerçek veri "
-           "2,06 M satır, yani 5 M'ye yetmiyor.",
-           "100k ve 1M'yi gerçek veriden <b>seed = 42</b> ile seçtim. 5M için gerçek veriyi kopyalayıp zamanda "
-           "kaydırdım, ±%1 gürültü ekledim.",
-           "Sentetik satırlar <code>is_synthetic = 1</code> ile ayrı. Saldırı oranı üç sette de ≈ %4,8.")
-    c = st.columns(3)
-    for i, r in b.iterrows():
-        ad = "5 M (sentetik)" if "5M" in r["set"] else r["set"]
-        alt_yazi = (f"{_n(r['gercek'])} gerçek + {_n(r['sentetik'])} sentetik" if r["sentetik"] > 0
-                    else "tamamı gerçek")
-        with c[i]:
-            _kart(ad, f"{_d(r['disk_mb'])} MB", f"{alt_yazi}<br>saldırı oranı %{_d(r['saldiri_%'], 2)}",
-                  "r" if r["sentetik"] > 0 else "g")
-    uzun = b.melt(id_vars="set", value_vars=["gercek", "sentetik"], var_name="tür", value_name="kayıt")
-    uzun["tür"] = uzun["tür"].map({"gercek": "gerçek", "sentetik": "sentetik"})
-    uzun["etiket"] = uzun["kayıt"].map(_n)
-    st.altair_chart(alt.Chart(uzun).mark_bar().encode(
-        x=alt.X("set:N", title=None, sort=list(b["set"]), axis=alt.Axis(labelFontSize=15, labelAngle=0)),
-        y=alt.Y("kayıt:Q", title="kayıt", axis=alt.Axis(labelFontSize=13, labelExpr=TR_EKSEN)),
-        color=alt.Color("tür:N", scale=alt.Scale(domain=["gerçek", "sentetik"], range=[YESIL, KIRMIZI]),
-                        legend=alt.Legend(title=None, labelFontSize=14, orient="top")),
-        tooltip=["set", "tür", alt.Tooltip("etiket", title="kayıt")],
-    ).properties(height=300), width="stretch")
-    st.markdown('<span class="k-tag ok">Saldırı oranı üç sette de ≈ %4,8 → dağılım korundu</span>'
-                '<span class="k-tag bad">5M: zaman kaydırma + ±%1 gürültü · is_synthetic = 1</span>',
-                unsafe_allow_html=True)
-    st.markdown('<div class="k-note" style="margin-top:8px"><b>Sınırlama:</b> 5M seti sistemin '
-                '<b>ölçeklenebilirliğini</b> (süre, bellek) ölçmek içindir; modelin yeni saldırıları '
-                'tanıyıp tanımadığını ölçmek için değil.</div>', unsafe_allow_html=True)
-    st.write("")
-    st.markdown("#### Canlı: seti aç ve say")
-    yollar = {"100k": "unsw_100k", "1M": "unsw_1m", "5M (sentetik)": "unsw_5m_SENTETIK"}
-    secim = st.radio("Set", list(yollar), horizontal=True, label_visibility="collapsed", key="k_set")
-    yol = proje / "data" / "samples" / yollar[secim]
-    if not yol.exists():
-        _yok(f"data/samples/{yollar[secim]}")
-    elif st.button("▶  Oku", type="primary", key="k_oku"):
-        import pyarrow.dataset as ds
-        t0 = time.perf_counter()
-        d = ds.dataset(str(yol), format="parquet")
-        tbl = d.to_table(columns=["is_synthetic", "label"])
-        sure = time.perf_counter() - t0
-        df = tbl.to_pandas()
-        c = st.columns(4)
-        with c[0]: _kart("Satır", _n(len(df)), "toplam kayıt")
-        with c[1]: _kart("Gerçek", _n((df.is_synthetic == 0).sum()), "is_synthetic = 0", "g")
-        with c[2]: _kart("Sentetik", _n(df.is_synthetic.sum()), "is_synthetic = 1", "r")
-        with c[3]: _kart("Okuma süresi", f"{_d(sure, 2)} sn", "Parquet")
-        st.dataframe(d.head(5, columns=["srcip", "dstip", "proto", "stime", "attack_cat", "label", "is_synthetic"]).to_pandas(),
-                     hide_index=True, width="stretch")
-    _kod(KOD_BOYUT)
+def _ozellik_ipucu_css() -> str:
+    """Ozellik dugmelerinin ustune imlec gelince aciklama balonu (secmeden once okunabilsin)."""
+    kurallar = []
+    for i, (ad, hesap, bakis) in enumerate(OZELLIK_TR.values(), 1):
+        metin = f"{ad}: {bakis} Hesap: {hesap}".replace('"', "'")
+        kurallar.append(f'.st-key-k_oz [role="radiogroup"] > div:nth-child({i}):hover::after {{ content:"{metin}"; }}')
+    return ('<style>.st-key-k_oz [role="radiogroup"] > div { position:relative; }'
+            '.st-key-k_oz [role="radiogroup"] > div:hover::after { position:absolute; left:0; top:calc(100% + 8px);'
+            ' width:330px; z-index:1000; background:#111827; color:#FFFFFF; font-size:17px; line-height:1.4;'
+            ' padding:10px 14px; border-radius:10px; pointer-events:none; }' + "".join(kurallar) + "</style>")
 
 
-def adim_ozellik(res: Path, proje: Path):
-    _baslik("Tek satır masum görünür, davranış ele verir",
-            "Her IP için 1 dakikalık pencerede yeni sütunlar ürettik")
-    oz = _csv(res / "ozellik_sinif_ortalamalari.csv")
-    tablo = _csv(res / "ozellik_tablosu.csv")
+def adim_ozellik(proje: Path, V: dict):
+    oz, tablo = V["oz"], V["tablo"]
+    n_ozellik = len(tablo) if tablo is not None else None
+    temiz, ozpq = _pq(proje, "unsw_nb15_clean"), _pq(proje, "unsw_nb15_features")
+    _baslik("Tek satır masum görünür, davranış ele verir")
+    _serit(("SORUN", "Tek bir bağlantı kaydı zararsız görünebilir. Saldırı çoğu zaman <b>davranışta</b> görülür: "
+                     "kısa sürede çok bağlantı, tek yönlü trafik."),
+           ("NE YAPTIM", "Her kaynak IP için <b>1 dakikalık pencerede</b> bağlantı ve farklı port sayısını "
+                         "hesapladım, bayt oranlarını ekledim."))
     if oz is None:
         return _yok("ozellik_sinif_ortalamalari.csv")
-    _serit("Tek bir bağlantı kaydı zararsız görünebilir. Saldırı çoğu zaman <b>davranışta</b> görülür: "
-           "kısa sürede çok bağlantı, tek yönlü trafik.",
-           "Her kaynak IP için <b>1 dakikalık pencerede</b> bağlantı ve farklı port sayısını hesapladım, "
-           "satır bazında bayt oranlarını ekledim.",
-           f"<b>{len(tablo) if tablo is not None else 10}</b> yeni özellik. Aşağıda her birinin saldırı "
-           "türlerinde Normal'den ne kadar ayrıştığı görülüyor.")
-    secenek = {
-        "byte_orani  (gönderilen / alınan bayt)": "byte_orani",
-        "src_baglanti_1dk  (IP'nin 1 dakikadaki bağlantı sayısı)": "src_baglanti_1dk",
-        "paket_basi_byte  (paket başına bayt)": "paket_basi_byte",
-        "src_farkli_port_1dk  (1 dakikada farklı port)": "src_farkli_port_1dk",
-    }
-    secim = st.radio("Özellik", list(secenek), horizontal=True, label_visibility="collapsed", key="k_oz")
-    kol = secenek[secim]
-    nrm = float(oz.loc[oz.attack_cat == "Normal", kol].iloc[0])
-    oz = oz.assign(normale_gore=(oz[kol] / nrm).round(1))
-    oz["etiket"] = oz[kol].map(lambda v: _d(v))
-    c1, c2 = st.columns([3, 1.2])
-    with c1:
-        ymax = float(oz[kol].max())
-        g = alt.Chart(oz).mark_bar(cornerRadiusTopLeft=4, cornerRadiusTopRight=4).encode(
-            x=alt.X("attack_cat:N", sort="-y", title=None,
-                    axis=alt.Axis(labelAngle=-30, labelFontSize=13, labelOverlap=False)),
-            y=alt.Y(f"{kol}:Q", title=f"ortalama {kol}", scale=alt.Scale(domain=[0, ymax * 1.15]),
-                    axis=alt.Axis(labelFontSize=12, titleFontSize=13)),
-            color=alt.condition(alt.datum.attack_cat == "Normal", alt.value(YESIL), alt.value(KIRMIZI)),
-            tooltip=[alt.Tooltip("attack_cat", title="sınıf"), alt.Tooltip("etiket", title="ortalama"),
-                     alt.Tooltip("normale_gore", title="Normal'in kaç katı"), alt.Tooltip("n", title="kayıt", format=",")],
-        ).properties(height=360)
-        st.altair_chart(g + g.mark_text(dy=-8, fontSize=12, fontWeight="bold").encode(text="etiket:N"),
-                        width="stretch")
-    with c2:
-        if tablo is not None:
-            t = tablo[tablo["ozellik"].str.strip() == kol]
-            if not t.empty:
-                r = t.iloc[0]
-                neden = str(r["neden"]).replace("**", "")
-                st.markdown(f'<div class="k-note"><b>{kol}</b><br><span style="color:#4B5563">'
-                            f'Tanım: {r["tanim"]}</span><br><br><b>Neden?</b> {neden}</div>',
+    secenek = list(OZELLIK_TR)
+    sol, sag = _govde()
+    with sol:
+        t0, t1, t2 = st.tabs(["Nasıl hesaplanır?", "Sınıflara göre ortalama", "Normal ile karşılaştır"])
+        with t0:
+            _pencere_cizimi()
+        with t1:
+            st.markdown(_ozellik_ipucu_css(), unsafe_allow_html=True)
+            kol = st.radio("Özellik", secenek, horizontal=True, label_visibility="collapsed", key="k_oz")
+            ad, hesap, bakis = OZELLIK_TR[kol]
+            st.markdown(f'<div class="k-note"><b>{kol} · {ad}</b><br>{bakis}<br>'
+                        f'<span class="k-hesap">Hesap: {hesap}</span></div>', unsafe_allow_html=True)
+            nrm = float(oz.loc[oz.attack_cat == "Normal", kol].iloc[0])
+            v = oz.assign(normale_gore=(oz[kol] / nrm).round(1))
+            v["etiket"] = v[kol].map(lambda x: _d(x))
+            ymax = float(v[kol].max())
+            saldiri = v[v.attack_cat != "Normal"]
+            ustte = int((saldiri[kol] > nrm).sum())
+            enb = saldiri.loc[saldiri[kol].idxmax()]
+            sira = list(v.sort_values(kol, ascending=False)["attack_cat"])
+            x_enc = alt.X("attack_cat:N", sort=sira, title=None,
+                          axis=alt.Axis(labelAngle=-25, labelFontSize=16, labelOverlap=False, labelLimit=240))
+            y_enc = alt.Y(f"{kol}:Q", title=f"ortalama {kol}", scale=alt.Scale(domain=[0, ymax * 1.6]),
+                          axis=alt.Axis(labelFontSize=15, titleFontSize=16, labelExpr=TR_EKSEN))
+            g = alt.Chart(v).mark_bar(cornerRadiusTopLeft=4, cornerRadiusTopRight=4).encode(
+                x=x_enc, y=y_enc, color=_bar_renk("attack_cat"),
+                tooltip=[alt.Tooltip("attack_cat", title="sınıf"), alt.Tooltip("etiket", title="ortalama"),
+                         alt.Tooltip("normale_gore", title="Normal'in kaç katı"),
+                         alt.Tooltip("n", title="kayıt", format=",")])
+            # "buraya bak": Normal'den en cok ayrilan saldiri; hicbiri gecmiyorsa Normal'in kendisi
+            if ustte:
+                hedef, t = enb, f"Normal'in {_d(enb[kol] / nrm)} katı"
+            else:
+                hedef, t = v.loc[v.attack_cat == "Normal"].iloc[0], "Normal en yüksek"
+            nokta = alt.Chart(pd.DataFrame([{"attack_cat": hedef.attack_cat, kol: hedef[kol] + ymax * 0.3, "t": t}]))
+            # en soldaki cubukta yazi eksen sayilarina binmesin: saga dogru hizala
+            solda = hedef.attack_cat == sira[0]
+            yazi = nokta.mark_text(fontSize=17, fontWeight="bold", baseline="bottom", color="#111827", dy=-18,
+                                   align="left" if solda else "center", dx=-8 if solda else 0)
+            ok = (yazi.encode(x=x_enc, y=y_enc, text="t:N")
+                  + nokta.mark_text(fontSize=17, baseline="bottom", color="#111827").encode(
+                      x=x_enc, y=y_enc, text=alt.value("▼")))
+            st.altair_chart((g + g.mark_text(dy=-9, fontSize=14, fontWeight="bold").encode(text="etiket:N") + ok)
+                            .properties(height=320).configure(background="#FFFFFF"), width="stretch")
+            tur = st.pills("Bir türe tıkla, açıklaması gelsin", [s for s in SINIF_SIRASI if s in set(v.attack_cat)],
+                           key="k_tur")
+            if tur:
+                r = v.loc[v.attack_cat == tur].iloc[0]
+                kiyas = "" if tur == "Normal" else f" · Normal'in {_d(r[kol] / nrm)} katı"
+                st.markdown(f'<div class="k-note"><b>{tur} · {SINIF_TR[tur][0]}</b><br>{SINIF_TR[tur][1]}<br>'
+                            f'<code>{kol}</code> ortalaması: <b>{_d(r[kol])}</b>{kiyas} · {_n(r["n"])} kayıt</div>',
                             unsafe_allow_html=True)
-                st.write("")
-        saldiri = oz[oz.attack_cat != "Normal"]
-        enb = saldiri.loc[saldiri[kol].idxmax()]
-        _kart("Normal ortalaması", _d(nrm), "yeşil çubuk", "g")
-        st.write("")
-        _kart("En yüksek saldırı türü", f"{enb.attack_cat}",
-              f"{_d(enb[kol])} · Normal'in {_d(enb[kol] / nrm)} katı", "r")
-    saldiri_ustte = int((saldiri[kol] > nrm).sum())
-    if saldiri_ustte == len(saldiri):
-        st.markdown(f'<div class="k-win">9 saldırı türünün hepsinde Normal\'den yüksek → '
-                    f'<code>{kol}</code> saldırıyı ayırt etmeye yardım eden bir özellik</div>', unsafe_allow_html=True)
-    elif saldiri_ustte == 0:
-        st.markdown(f'<div class="k-note"><b>Bulgu:</b> bu veri setinde <code>{kol}</code> ortalaması '
-                    f'Normal trafikte saldırılardan yüksek çıktı. Yani tek başına ortalamaya bakınca saldırıyı '
-                    f'ayırmıyor; model bunu diğer özelliklerle birlikte kullanacak.</div>', unsafe_allow_html=True)
-    else:
-        st.markdown(f'<div class="k-note">9 saldırı türünün <b>{saldiri_ustte}</b> tanesinde ortalama '
-                    f'Normal\'den yüksek.</div>', unsafe_allow_html=True)
-    if tablo is not None:
-        with st.expander(f"Tüm yeni özellikler ({len(tablo)}) · tanım ve neden"):
-            st.dataframe(tablo.assign(neden=tablo["neden"].str.replace("**", "", regex=False))
-                         .rename(columns={"ozellik": "özellik", "kaynak_sutunlar": "kaynak sütunlar",
-                                          "tanim": "tanım"}),
-                         hide_index=True, width="stretch")
-    st.write("")
-    st.markdown("#### Canlı: gerçek kayıtlara bak")
-    yol = proje / "data" / "parquet" / "unsw_nb15_features"
-    if not yol.exists():
-        _yok("data/parquet/unsw_nb15_features")
-    else:
-        sinif = st.selectbox("Saldırı türü", [s for s in SINIF_SIRASI if s != "Normal"], index=6, key="k_sinif")
-        if st.button("▶  Normal ve saldırı kayıtlarını getir", type="primary", key="k_getir"):
-            c1, c2 = st.columns(2)
-            with c1:
-                st.markdown("**Normal**")
-                st.dataframe(_ornek_satirlar(str(yol), "Normal"), hide_index=True, width="stretch")
-            with c2:
-                st.markdown(f"**{sinif}**")
-                st.dataframe(_ornek_satirlar(str(yol), sinif), hide_index=True, width="stretch")
-    _kod(KOD_OZELLIK)
+            if ustte == len(saldiri):
+                st.markdown(f'<div class="k-win">{len(saldiri)} saldırı türünün hepsinde Normal\'den yüksek · en çok '
+                            f'{enb.attack_cat}: Normal\'in {_d(enb[kol] / nrm)} katı</div>', unsafe_allow_html=True)
+            elif ustte == 0:
+                st.markdown(f'<div class="k-note"><b>Bulgu:</b> <code>{kol}</code> ortalaması Normal trafikte '
+                            f'({_d(nrm)}) bütün saldırı türlerinden yüksek. Tek başına saldırıyı ayırmıyor; model '
+                            'bunu diğer özelliklerle birlikte kullanacak.</div>', unsafe_allow_html=True)
+            else:
+                st.markdown(f'<div class="k-note">{len(saldiri)} saldırı türünün <b>{ustte}</b> tanesinde ortalama '
+                            f'Normal\'den yüksek · en çok {enb.attack_cat}: Normal\'in {_d(enb[kol] / nrm)} katı.</div>',
+                            unsafe_allow_html=True)
+        with t2:
+            sinif = st.selectbox("Bir saldırı türü seç", [s for s in SINIF_SIRASI if s != "Normal"], index=6,
+                                 key="k_sinif")
+            yol = proje / "data" / "parquet" / "unsw_nb15_features"
+            ortanca = _ortanca_oran(str(yol)) if yol.exists() else None
+            st.markdown(_sonuc_html(oz, sinif, ortanca) + _kiyas_html(oz, sinif, ortanca), unsafe_allow_html=True)
+            st.markdown('<div class="k-cap" style="margin-top:6px">Ortanca: kayıtlar sıralanınca ortadaki değer; '
+                        'birkaç çok büyük değerden etkilenmez.</div>', unsafe_allow_html=True)
+    with sag:
+        _neden("Neden 1 dakikalık pencere?",
+               "Tek bağlantı kaydı zararsız görünebilir; tarama ve flood saldırıları kısa sürede çok sayıda bağlantı "
+               "açmasıyla belli olur. Bu yüzden her kaynak IP için dakika dakika sayım yaptım.")
+        if tablo is not None:
+            t = tablo[tablo["ozellik"].str.strip() == st.session_state.get("k_oz", secenek[0])]
+            if not t.empty:
+                st.markdown(f'<div class="k-tanim"><b>{t.iloc[0]["ozellik"]}</b>: {t.iloc[0]["tanim"]}</div>',
+                            unsafe_allow_html=True)
+            with st.expander(f"Tüm yeni özellikler ({len(tablo)})"):
+                st.dataframe(tablo[["ozellik", "tanim"]].rename(columns={"ozellik": "özellik", "tanim": "tanım"}),
+                             hide_index=True, width="stretch")
+        _kod(KOD_OZELLIK)
+    _sayilar([
+        ("Yeni özellik", _g(n_ozellik, _n), "ozellik_tablosu.csv"),
+        ("Sütun", f"{temiz['sutun']} → {ozpq['sutun']}" if temiz and ozpq else None, "temiz → özellikli"),
+        ("Satır", _g(ozpq["satir"] if ozpq else None, _n), "özellikli Parquet"),
+        ("Özellikli Parquet", _g(_olc(V, "ozellik_parquet_yazma", "disk_mb"), _m), "diskte"),
+        ("Spark: üret + yaz", _g(_olc(V, "ozellik_parquet_yazma"), _s), "pencere + join + Parquet"),
+    ], "ozellik_sinif_ortalamalari.csv · kubra_olcumler.csv · data/parquet")
 
 
-def adim_ozet(res: Path):
-    _baslik("Özet: ham logdan ekibin kullandığı veriye",
-            "Benim bölümümün çıktıları ve araştırma sorusuna katkısı")
-    kal = _csv(res / "kalite_once_sonra.csv", index_col=0)
-    dag = _csv(res / "sinif_dagilimi.csv")
-    fmt = _csv(res / "csv_vs_parquet.csv", index_col=0)
-    b = _csv(res / "veri_boyutlari.csv")
-    olc = _csv(res / "kubra_olcumler.csv")
-    tablo = _csv(res / "ozellik_tablosu.csv")
-
-    c = st.columns(4)
-    if kal is not None:
-        with c[0]: _kart("Silinen tekrar", _n(kal.loc["tekrar_eden_satir", "once"]),
-                         f"→ {_n(kal.loc['satir', 'sonra'])} temiz satır", "r")
-    if dag is not None:
-        nrm = dag.loc[dag.attack_cat == "Normal", "count"].sum()
-        with c[1]: _kart("Saldırı oranı", f"%{_d(100 * (1 - nrm / dag['count'].sum()))}", "sınıf dengesizliği", "r")
-    if fmt is not None:
-        with c[2]: _kart("Parquet", f"{_d(fmt.loc['CSV','disk_mb'] / fmt.loc['Parquet','disk_mb'])} kat küçük",
-                         "CSV'ye göre disk", "g")
-    with c[3]: _kart("Yeni özellik", f"{len(tablo) if tablo is not None else 10}", "IP · port · zaman · bayt", "g")
-    st.write("")
-
-    st.markdown("#### Ekibe teslim ettiğim veri")
+def adim_ozet(proje: Path, V: dict):
+    fmt, b = V["fmt"], V["boy"]
+    top, nrm = _normal(V)
+    csv_mb, pq_mb = _fmt(V, "CSV", "disk_mb"), _fmt(V, "Parquet", "disk_mb")
+    kat = csv_mb / pq_mb if csv_mb and pq_mb else None
+    q_csv, q_pq = _fmt(V, "CSV", "iki_sutun_sorgu_sn"), _fmt(V, "Parquet", "iki_sutun_sorgu_sn")
+    infer = _fmt(V, "CSV", "inferSchema_okuma_sn")
     teslim = []
     if fmt is not None:
-        teslim.append(("Temiz veri · Parquet", "data/parquet/unsw_nb15_clean", fmt.loc["Parquet", "disk_mb"], "Burhan · format kıyası"))
-        teslim.append(("Temiz veri · CSV", "data/csv/unsw_nb15_clean_csv", fmt.loc["CSV", "disk_mb"], "Burhan · format kıyası"))
-    if olc is not None:
-        oz = olc.loc[olc.adim == "ozellik_parquet_yazma", "disk_mb"]
-        if not oz.empty:
-            teslim.append(("Özellikli tam veri · Parquet", "data/parquet/unsw_nb15_features", oz.iloc[0], "Fetih · Spark analizi"))
+        teslim.append(("Temiz veri · Parquet", "data/parquet/unsw_nb15_clean", pq_mb, "Burhan · format kıyası"))
+        teslim.append(("Temiz veri · CSV", "data/csv/unsw_nb15_clean_csv", csv_mb, "Burhan · format kıyası"))
+    oz_mb = _olc(V, "ozellik_parquet_yazma", "disk_mb")
+    if oz_mb is not None:
+        teslim.append(("Özellikli tam veri", "data/parquet/unsw_nb15_features", oz_mb, "Fetih · Spark analizi"))
     if b is not None:
         for _, r in b.iterrows():
             teslim.append((f"Deney seti · {r['set'].replace('_SENTETIK', ' (sentetik)')}", r["klasor"], r["disk_mb"],
                            "Ali · model · Burhan · ölçek"))
-    govde = "".join(f'<tr><td><b>{ad}</b></td><td class="how"><code>{yol}</code></td>'
-                    f'<td class="num">{_d(mb)} MB</td><td class="how">{kim}</td></tr>'
-                    for ad, yol, mb, kim in teslim)
-    st.markdown('<table class="k-tbl"><tr><th>Çıktı</th><th>Klasör</th><th style="text-align:right">Boyut</th>'
-                '<th>Kim kullanıyor</th></tr>' + govde + '</table>', unsafe_allow_html=True)
-    st.write("")
+    _baslik("Özet: ham logdan ekibin kullandığı veriye")
+    hiz = (f"Parquet diskte {_g(kat, _d) or YOK} kat az yer kaplıyor; açık şema inferSchema'nın fazladan "
+           f"taramasını{' (' + _s(infer) + ')' if infer is not None else ''} kaldırıyor.")
+    if q_csv is not None and q_pq is not None:
+        hiz += (" Spark'ta 2 sütunlu sorgu da Parquet'te hızlı." if q_pq < q_csv
+                else " Sorgu hızında Parquet avantajı ölçümümüzde görülmedi.")
+    _serit(("HIZ İÇİN", hiz),
+           ("DOĞRULUK İÇİN", "Tekrarlar silinmeseydi model başarısı yapay olarak şişerdi. Dengesizlik, accuracy "
+                             "yerine Precision / Recall / F1 gerektiğini gösteriyor."))
+    sol, sag = _govde()
+    with sol:
+        if teslim:
+            govde = "".join(f'<tr><td><b>{ad}</b></td><td class="num">{_d(mb)} MB</td><td class="how">{kim}</td></tr>'
+                            for ad, _yol, mb, kim in teslim)
+            st.markdown('<table class="k-tbl"><tr><th>Ekibe teslim ettiğim veri</th><th style="text-align:right">'
+                        'Boyut</th><th>Kim kullanıyor</th></tr>' + govde + '</table>', unsafe_allow_html=True)
+        else:
+            _yok("docs/results çıktıları")
+    with sag:
+        _neden("Neden önce veri?",
+               "Analiz ve model, verinin kalitesi kadar iyi olabilir: tekrarlı ve kirli veri hem hızı hem doğruluğu "
+               "bozar. Bu yüzden ekibin bütün işi bu temiz Parquet ve deney setleri üzerine kurulu.")
+        with st.expander("Kaynakça (APA)"):
+            st.markdown('Moustafa, N., & Slay, J. (2015). UNSW-NB15: A comprehensive data set for network intrusion '
+                        'detection systems. *MilCIS*, IEEE.\n\nMoustafa, N., & Slay, J. (2016). The evaluation of '
+                        'Network Anomaly Detection Systems: Statistical analysis of the UNSW-NB15 dataset and the '
+                        'comparison with the KDD99 dataset. *Information Security Journal: A Global Perspective, 25*'
+                        '(1–3), 18–31.\n\nApache Software Foundation. *Apache Spark Documentation*.')
+        with st.expander("Klasör yolları"):
+            for ad, yol, _mb, _k in teslim:
+                st.markdown(f"**{ad}** · `{yol}`")
+    _sayilar([
+        ("Silinen tekrar", _g(_kal(V, "tekrar_eden_satir"), _n), "birebir aynı satır"),
+        ("Temiz satır", _g(_kal(V, "satir", "sonra"), _n), "0 boş hücre"),
+        ("Saldırı oranı", _g(100 * (1 - nrm / top) if top else None, lambda x: f"%{_d(x, 2)}"), "sınıf dengesizliği"),
+        ("Parquet", _g(kat, lambda x: f"{_d(x)} kat küçük"), "CSV'ye göre disk"),
+        ("Yeni özellik", _g(len(V["tablo"]) if V["tablo"] is not None else None, _n), "IP · port · zaman · bayt"),
+    ], "docs/results/*.csv")
 
-    st.markdown("#### Araştırma sorusu: *hız mı, doğruluk mu?*  Benim bölümümün katkısı")
-    c1, c2 = st.columns(2)
-    with c1:
-        st.markdown('<div class="k-s yontem" style="height:100%"><div class="h">HIZ İÇİN</div>'
-                    'Parquet ile veri diskte daha az yer kaplıyor ve sorgu yalnız gereken sütunları okuyor. '
-                    'Açık şema, <code>inferSchema</code>\'nın fazladan taramasını ortadan kaldırıyor.</div>',
-                    unsafe_allow_html=True)
-    with c2:
-        st.markdown('<div class="k-s sonuc" style="height:100%"><div class="h">DOĞRULUK İÇİN</div>'
-                    'Tekrarlar silinmeseydi sınıf dağılımı ve model başarısı yapay olarak şişerdi. '
-                    'Sınıf dengesizliği, modelin accuracy yerine Precision / Recall / F1 ile ölçülmesi gerektiğini gösteriyor.</div>',
-                    unsafe_allow_html=True)
-    st.write("")
-    st.markdown('<div class="k-note"><b>Kaynakça (APA):</b> Moustafa, N., &amp; Slay, J. (2015). UNSW-NB15: A comprehensive '
-                'data set for network intrusion detection systems. <i>MilCIS</i>, IEEE. · Moustafa, N., &amp; Slay, J. (2016). '
-                'The evaluation of Network Anomaly Detection Systems: Statistical analysis of the UNSW-NB15 dataset and the '
-                'comparison with the KDD99 dataset. <i>Information Security Journal: A Global Perspective, 25</i>(1–3), 18–31. '
-                '· Apache Software Foundation. <i>Apache Spark Documentation</i>.</div>', unsafe_allow_html=True)
+
+# features.csv'deki Ingilizce aciklamalarin Turkcesi (anahtar: kucuk harfli, bosluksuz alan adi)
+SOZLUK_TR = {
+    "srcip": "Kaynak IP adresi (bağlantıyı başlatan)",
+    "sport": "Kaynak port numarası",
+    "dstip": "Hedef IP adresi (bağlanılan)",
+    "dsport": "Hedef port numarası",
+    "proto": "İletişim protokolü (tcp, udp vb.)",
+    "state": "Bağlantının durumu, protokole bağlıdır: ACC, CLO, CON, ECO, ECR, FIN, INT, MAS, PAR, REQ, RST, TST, TXD, URH, URN; kullanılmıyorsa (-)",
+    "dur": "Kaydın toplam süresi",
+    "sbytes": "Kaynaktan hedefe giden bayt sayısı",
+    "dbytes": "Hedeften kaynağa gelen bayt sayısı",
+    "sttl": "Kaynaktan hedefe paketlerin TTL (yaşam süresi) değeri",
+    "dttl": "Hedeften kaynağa paketlerin TTL (yaşam süresi) değeri",
+    "sloss": "Kaynağın yeniden gönderilen veya düşen paket sayısı",
+    "dloss": "Hedefin yeniden gönderilen veya düşen paket sayısı",
+    "service": "Hizmet: http, ftp, smtp, ssh, dns, ftp-data, irc; belirgin bir hizmet yoksa (-)",
+    "sload": "Kaynağın saniyede gönderdiği bit",
+    "dload": "Hedefin saniyede gönderdiği bit",
+    "spkts": "Kaynaktan hedefe giden paket sayısı",
+    "dpkts": "Hedeften kaynağa gelen paket sayısı",
+    "swin": "Kaynağın TCP pencere boyutu (tek seferde kabul edebileceği veri)",
+    "dwin": "Hedefin TCP pencere boyutu (tek seferde kabul edebileceği veri)",
+    "stcpb": "Kaynağın TCP başlangıç sıra numarası",
+    "dtcpb": "Hedefin TCP başlangıç sıra numarası",
+    "smeansz": "Kaynağın gönderdiği paketlerin ortalama boyutu",
+    "dmeansz": "Hedefin gönderdiği paketlerin ortalama boyutu",
+    "trans_depth": "HTTP istek / yanıt işleminin bağlantı içindeki sıra derinliği",
+    "res_bdy_len": "Sunucudan HTTP ile aktarılan içeriğin sıkıştırılmamış boyutu",
+    "sjit": "Kaynak tarafında gecikme dalgalanması, jitter (milisaniye)",
+    "djit": "Hedef tarafında gecikme dalgalanması, jitter (milisaniye)",
+    "stime": "Kaydın başlangıç zamanı",
+    "ltime": "Kaydın bitiş zamanı",
+    "sintpkt": "Kaynağın art arda iki paketi arasındaki süre (milisaniye)",
+    "dintpkt": "Hedefin art arda iki paketi arasındaki süre (milisaniye)",
+    "tcprtt": "TCP bağlantı kurulumunun gidiş-dönüş süresi (synack + ackdat)",
+    "synack": "TCP kurulumunda SYN ile SYN-ACK paketleri arasındaki süre",
+    "ackdat": "TCP kurulumunda SYN-ACK ile ACK paketleri arasındaki süre",
+    "is_sm_ips_ports": "Kaynak ve hedef IP adresleri aynı ve port numaraları da aynıysa 1, değilse 0",
+    "ct_state_ttl": "Bağlantı durumunun (state), belirli TTL aralıklarına (sttl, dttl) göre sayısı",
+    "ct_flw_http_mthd": "HTTP'de Get, Post gibi yöntem içeren akış sayısı",
+    "is_ftp_login": "FTP oturumuna kullanıcı adı ve parola ile girildiyse 1, değilse 0",
+    "ct_ftp_cmd": "FTP oturumunda komut içeren akış sayısı",
+    "ct_srv_src": "Son 100 bağlantıda aynı hizmet ve aynı kaynak adresi olan bağlantı sayısı",
+    "ct_srv_dst": "Son 100 bağlantıda aynı hizmet ve aynı hedef adresi olan bağlantı sayısı",
+    "ct_dst_ltm": "Son 100 bağlantıda aynı hedef adresine ait bağlantı sayısı",
+    "ct_src_ltm": "Son 100 bağlantıda aynı kaynak adresine ait bağlantı sayısı",
+    "ct_src_dport_ltm": "Son 100 bağlantıda aynı kaynak adresi ve aynı hedef portu olan bağlantı sayısı",
+    "ct_dst_sport_ltm": "Son 100 bağlantıda aynı hedef adresi ve aynı kaynak portu olan bağlantı sayısı",
+    "ct_dst_src_ltm": "Son 100 bağlantıda aynı kaynak ve hedef adresi olan bağlantı sayısı",
+    "attack_cat": "Saldırı türünün adı: Fuzzers, Analysis, Backdoors, DoS, Exploits, Generic, Reconnaissance, Shellcode, Worms",
+    "label": "Etiket: normal kayıt 0, saldırı kaydı 1",
+}
+TIP_TR = {"nominal": "metin", "integer": "tam sayı", "float": "ondalıklı", "timestamp": "zaman", "binary": "0 / 1"}
 
 
-def adim_sozluk(raw: Path, proje: Path):
-    _baslik("Ek: 49 sütunluk veri sözlüğü", "Kaynak: NUSW-NB15_features.csv · arama yapılabilir")
-    p = next((x for x in [raw / "NUSW-NB15_features.csv", raw / "UNSW-NB15_features.csv"] if x.exists()), None)
-    if p is None:
+def _kucuk(s: str) -> str:
+    """Turkce arama icin kucuk harf: I/İ ayrimi kaybolmasin diye ikisi de i sayilir."""
+    return s.replace("İ", "i").lower().replace("ı", "i")
+
+
+def adim_sozluk(proje: Path, V: dict):
+    _baslik("Ek: 49 sütunluk veri sözlüğü")
+    f = V["sozluk"]
+    if f is None:
         s = proje / "docs" / "veri_sozlugu.md"
         return st.markdown(s.read_text(encoding="utf-8")) if s.exists() else _yok("features.csv")
-    f = pd.read_csv(p, encoding="cp1252")
-    f.columns = [c.strip() for c in f.columns]
-    ara = st.text_input("Ara", placeholder="ör. port, ttl, byte", key="k_ara")
-    if ara.strip():
-        f = f[f.astype(str).apply(lambda r: ara.lower() in " ".join(r).lower(), axis=1)]
-    st.dataframe(f, width="stretch", hide_index=True, height=520)
+    ara = st.text_input("Ara", placeholder="Ara: ör. port, ttl, bayt, süre", key="k_ara", label_visibility="collapsed")
+    aranan, govde, adet = _kucuk(ara.strip()), "", 0
+    for sira, (ad, tip, ing) in enumerate(zip(f["Name"], f["Type"], f["Description"]), 1):
+        ad, tip = str(ad).replace(" ", ""), str(tip).strip().lower()
+        tr, tip = SOZLUK_TR.get(ad.lower(), str(ing)), TIP_TR.get(tip, tip)
+        if aranan and aranan not in _kucuk(f"{ad} {tip} {tr} {ing}"):
+            continue
+        adet += 1
+        govde += (f'<tr><td class="no">{sira}</td><td class="ad">{html.escape(ad)}</td><td class="tip">{tip}</td>'
+                  f'<td>{html.escape(tr)}</td></tr>')
+    if adet:
+        st.markdown('<div class="k-soz"><table><tr><th>No</th><th>Alan adı</th><th>Tipi</th><th>Açıklama</th></tr>'
+                    f'{govde}</table></div>', unsafe_allow_html=True)
+    else:
+        st.markdown(f'<div class="k-cap">“{html.escape(ara.strip())}” için alan bulunamadı.</div>', unsafe_allow_html=True)
+    st.markdown(f'<div class="k-cap" style="margin-top:6px">{adet} alan gösteriliyor · açıklamalar veri setinin '
+                'features.csv dosyasından Türkçeye çevrildi.</div>', unsafe_allow_html=True)
+    tip = V["tipler"]
+    _sayilar([("Sütun", _n(len(f)), "NUSW-NB15_features.csv")]
+             + [(TIP_TR.get(k, k).capitalize(), _n(v), "alan tipi") for k, v in (tip.items() if tip is not None else [])],
+             "NUSW-NB15_features.csv")
+
+
+ADIM_FN = [adim_problem, adim_ham, adim_temizlik, adim_dagilim, adim_format,
+           adim_boyut, adim_ozellik, adim_ozet, adim_sozluk]
 
 
 # ---------------------------------------------------------------- giris
 def render(proje: Path):
-    res, raw = proje / "docs" / "results", proje / "data" / "raw"
     st.markdown(CSS, unsafe_allow_html=True)
+    V = _veriler(str(proje))
 
     if st.session_state.get("k_adim") not in ADIMLAR:
         st.session_state["k_adim"] = ADIMLAR[0]
@@ -765,31 +1770,34 @@ def render(proje: Path):
         secim = ADIMLAR[0]
     i = ADIMLAR.index(secim)
     numarali = len(ADIMLAR) - 1  # "Ek" sayilmaz
-    ust = (f"ADIM {i + 1} / {numarali} · {secim.split('·', 1)[1].strip().upper()}"
-           if i < numarali else "EK")
-    st.markdown(f'<div class="k-eyebrow">{ust}</div>', unsafe_allow_html=True)
 
-    if i == 0: adim_problem(res)
-    elif i == 1: adim_ham(raw)
-    elif i == 2: adim_temizlik(res, raw)
-    elif i == 3: adim_dagilim(res)
-    elif i == 4: adim_format(res, proje)
-    elif i == 5: adim_boyut(res, proje)
-    elif i == 6: adim_ozellik(res, proje)
-    elif i == 7: adim_ozet(res)
-    else: adim_sozluk(raw, proje)
-
-    st.write("")
-    c1, c2, c3 = st.columns([1, 4, 1])
+    # Sayfa iskeleti: yol + baslik · KPI kartlari · ana kart | sag panel
+    ad = secim.split("·", 1)[1].strip()
+    yer = f"Adım {i + 1} / {numarali}<span>›</span>{ad}" if i < numarali else f"Ek<span>›</span>{ad}"
+    st.markdown(f'<div class="k-crumb"><b>VERİ HAZIRLAMA</b><span>›</span>{yer}</div>', unsafe_allow_html=True)
+    _YER.baslik = st.container()
+    _YER.terimler = set()
+    _YER.sayilar = st.container()
+    ana, yan = st.columns([2.6, 1], gap="large")
+    with yan:
+        _YER.yan = st.container()   # NEDEN karti ve kod ustte, adim listesi altta
+        _adim_listesi(i, V)
+    try:
+        with ana:
+            ADIM_FN[i](proje, V)
+    finally:
+        _YER.baslik = _YER.sayilar = _YER.yan = None
 
     def _git(d):
         st.session_state["k_adim"] = ADIMLAR[max(0, min(len(ADIMLAR) - 1, i + d))]
 
+    c1, c2, c3 = st.columns([1, 3, 1], vertical_alignment="center")
     c1.button("◀  Önceki", on_click=_git, args=(-1,), disabled=i == 0, width="stretch", key="k_onceki")
-    if i + 1 < len(ADIMLAR):
-        c2.markdown(f'<div style="text-align:center;color:#6B7280;font-size:.9rem;padding-top:.5rem">'
-                    f'Sıradaki: <b>{ADIMLAR[i + 1]}</b></div>', unsafe_allow_html=True)
-    c3.button("Sonraki  ▶", on_click=_git, args=(1,), disabled=i == len(ADIMLAR) - 1, width="stretch", key="k_sonraki")
+    sira = f"Sıradaki: <b>{ADIMLAR[i + 1]}</b>  ·  " if i + 1 < len(ADIMLAR) else ""
+    c2.markdown(f'<div class="k-sira">{sira}← → tuşlarıyla geçilir</div>', unsafe_allow_html=True)
+    c3.button("Sonraki  ▶", on_click=_git, args=(1,), disabled=i == len(ADIMLAR) - 1, width="stretch",
+              type="primary", key="k_sonraki")
 
     st.markdown('<div class="footer-bar"><span>Bölüm 1 · Veri ve Özellik Mühendisliği · UNSW-NB15</span>'
-                '<span><b>233311053 — Kübra Uzun</b></span></div>', unsafe_allow_html=True)
+                '<span><b>Kübra Uzun - 233311053</b></span></div>', unsafe_allow_html=True)
+    components.html(KLAVYE_JS, height=0)
