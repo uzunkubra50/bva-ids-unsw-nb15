@@ -294,16 +294,28 @@ CSS = """
 .k-node .v { display:block; font-size:15px; font-weight:800; color:#2E6F40; margin-top:6px; line-height:1.25;
              font-variant-numeric:tabular-nums; }
 /* samanlikta igne */
-.k-igne .ust { display:flex; flex-wrap:wrap; gap:6px 24px; font-size:19px; margin:2px 0 10px 0; align-items:center; }
-.k-igne .ust i { display:inline-block; width:14px; height:14px; border-radius:50%; margin-right:6px; vertical-align:-1px; }
-.k-igne .ust b { font-variant-numeric:tabular-nums; }
-.k-igne .iz { display:grid; grid-template-columns:repeat(40, 1fr); gap:3px; }
+.k-igne .bas { font-size:26px; font-weight:800; color:#111827; line-height:1.25; margin:0 0 4px 0; }
+.k-igne .bas b { color:#2E6F40; font-variant-numeric:tabular-nums; }
+.k-igne .ust { display:flex; flex-wrap:wrap; gap:4px 22px; font-size:17px; color:#4B5563; margin:0 0 10px 0;
+               align-items:center; }
+.k-igne .ust i { display:inline-block; width:13px; height:13px; border-radius:50%; margin-right:6px; vertical-align:-1px; }
+.k-igne .iz { display:grid; grid-template-columns:repeat(50, 1fr); gap:3px; }
 .k-igne .iz i { aspect-ratio:1; border-radius:50%; background:#D1D5DB; }
 .k-igne .iz i.s { background:#2E6F40; }
-.k-igne .lej { display:flex; flex-wrap:wrap; gap:6px 8px; margin:12px 0 8px 0; }
-.k-igne .lej span { font-size:16px; border:1px solid #E5E7EB; border-radius:999px; padding:3px 11px; cursor:default; }
-.k-igne .lej span.az { color:#6B7280; }
-.k-igne:has(.lej span:hover) .iz i { filter:opacity(.2); }
+.k-igne .ara { font-size:20px; font-weight:700; color:#111827; margin:16px 0 4px 0; }
+.k-igne .tur { display:grid; grid-template-columns:190px minmax(0, 1fr) 130px; align-items:center; gap:12px;
+               padding:6px 8px; border-top:1px solid #F3F4F6; border-radius:10px; cursor:default; }
+.k-igne .tur:hover { background:#F0FDF4; }
+.k-igne .tur .ad b { display:block; font-size:20px; line-height:1.15; color:#111827; }
+.k-igne .tur .ad span { font-size:15px; color:#6B7280; }
+.k-igne .tur .nk { display:flex; flex-wrap:wrap; gap:4px; }
+.k-igne .tur .nk i { width:16px; height:16px; border-radius:50%; background:#2E6F40; }
+.k-igne .tur .nk em { font-style:normal; font-size:16px; color:#9CA3AF; }
+.k-igne .tur .say { text-align:right; font-size:20px; color:#111827; line-height:1.15; }
+.k-igne .tur .say b { font-variant-numeric:tabular-nums; }
+.k-igne .tur .say span { display:block; font-size:15px; color:#6B7280; }
+.k-igne .tur.az .ad b, .k-igne .tur.az .say { color:#6B7280; }
+.k-igne:has(.tur:hover) .iz i { filter:opacity(.25); }
 .k-tag { display:inline-block; padding:3px 10px; border-radius:999px; font-size:18px; font-weight:700;
          margin:3px 5px 3px 0; background:#F3F4F6; color:#111827; font-family:ui-monospace,Consolas,monospace; }
 .k-win { background:#F0FDF4; border:2px solid #2E6F40; border-radius:12px; padding:8px 16px;
@@ -1139,7 +1151,7 @@ def _igne_cizimi(dag: pd.DataFrame):
     """1.000 noktalik izgara, her nokta ~toplam/1.000 kayit: once normal dolar, sonra saldirilar yanar.
 
     Oranlar gercek (sinif_dagilimi.csv); saldiri noktalarinin yeri tohumlu rastgele, yalniz temsili."""
-    N, SUT, T = 1000, 40, 8.5
+    N, SUT, T = 1000, 50, 12.0
     toplam = float(dag["count"].sum())
     pay = dag.set_index("attack_cat")["count"].astype(float) / toplam * N
     normal = int(round(pay.get("Normal", 0.0)))
@@ -1154,42 +1166,63 @@ def _igne_cizimi(dag: pd.DataFrame):
         for _ in range(int(a)):
             sinif_of[yerler[j]] = (ad, j)
             j += 1
-    yan = lambda j: 2.8 + j * .05
+    # zaman cizelgesi: izgara dolar -> saldirilar yanar -> izgaradan cikar (bos halka) -> asagida ture gore dizilir
+    yan = lambda j: 2.4 + j * .05  # noqa: E731
+    cik = lambda j: 5.4 + j * .015  # noqa: E731
+    dizi0, satir_ara = 6.4, .32
     kf = []
     stil = ["@keyframes k-ig-gel { from { opacity:0; transform:scale(.3); } to { opacity:1; transform:none; } }",
             f"@keyframes k-ig-yan {{ 0% {{ background:#D1D5DB; }} 45% {{ background:{VURGU}; "
             f"box-shadow:0 0 0 4px rgba(46,111,64,.35); }} 100% {{ background:{VURGU}; {SONUK} }} }}",
+            f"@keyframes k-ig-cik {{ from {{ background:{VURGU}; transform:none; }} "
+            f"to {{ background:#FFFFFF; box-shadow:inset 0 0 0 2px {VURGU}; transform:scale(.85); }} }}",
+            "@keyframes k-ig-tur { from { opacity:0; transform:translateX(-14px); } to { opacity:1; transform:none; } }",
             ".k-igne .iz i { animation:k-ig-gel .35s ease both; }",
-            ".k-igne .iz i.s { animation-name:k-ig-gel, k-ig-yan; animation-duration:.35s, .6s; "
-            "animation-fill-mode:both; }"]
+            ".k-igne .iz i.s { animation-name:k-ig-gel, k-ig-yan, k-ig-cik; animation-duration:.35s, .6s, .5s; "
+            "animation-fill-mode:both, both, forwards; }"]
     stil += [f".k-igne .iz i:nth-child(n+{r * SUT + 1}) {{ animation-delay:{.2 + r * .08:.2f}s; }}"
              for r in range(N // SUT)]
-    stil += [f'.k-igne:has(.lej span[data-c="{ad}"]:hover) .iz i[data-c="{ad}"] {{ filter:none; '
-             'outline:2px solid #111827; outline-offset:1px; }' for ad in adet.index]
+    # bir ture gelince izgaradaki noktalari dolu yesil ve cerceveli gosterilir
+    stil += [f'.k-igne:has(.tur[data-c="{ad}"]:hover) .iz i[data-c="{ad}"] {{ filter:none; '
+             f'background:{VURGU} !important; outline:2px solid #111827; outline-offset:1px; }}' for ad in adet.index]
     noktalar = ""
     for i in range(N):
         if i in sinif_of:
             ad, j = sinif_of[i]
             noktalar += (f'<i class="s" data-c="{ad}" style="animation-delay:{.2 + i // SUT * .08:.2f}s,'
-                         f'{yan(j):.2f}s"></i>')
+                         f'{yan(j):.2f}s,{cik(j):.2f}s"></i>')
         else:
             noktalar += "<i></i>"
-    sira = sorted(range(len(yerler)), key=lambda j: j)
-    sayac = _sayac(kf, "k-igs", [_n(k) for k in range(len(sira) + 1)], [yan(j) + .1 for j in sira], T)
-    lej = ""
-    for i, (ad, a) in enumerate(adet.items()):
-        kayit = _n(dag.loc[dag.attack_cat == ad, "count"].iloc[0])
-        metin = (f'<b style="color:{VURGU}">●</b> {ad} · {int(a)} nokta' if a else f"{ad} · 1 noktadan az ({kayit} kayıt)")
-        lej += (f'<span data-c="{ad}" class="{"" if a else "az"}" '
-                f'style="{_belir(kf, f"k-igl{i}", 5.4 + i * .15, T)}">{metin}</span>')
-    son = _belir(kf, "k-igw", 5.6 + len(adet) * .15, T)
+    sayac = _sayac(kf, "k-igs", [_n(k) for k in range(saldiri + 1)], [yan(j) + .1 for j in range(saldiri)], T)
+    turler = ""
+    for r, (ad, a) in enumerate(adet.items()):
+        kayit = int(dag.loc[dag.attack_cat == ad, "count"].iloc[0])
+        t = dizi0 + r * satir_ara
+        nk = ("".join(f'<i style="animation:k-ig-gel .3s ease {t + .15 + k * .04:.2f}s both"></i>' for k in range(int(a)))
+              if a else "<em>1 noktadan az</em>")
+        turler += (f'<div class="tur{"" if a else " az"}" data-c="{ad}" '
+                   f'style="animation:k-ig-tur .45s ease {t:.2f}s both">'
+                   f'<div class="ad"><b>{ad}</b><span>{SINIF_TR.get(ad, ("", ""))[0]}</span></div>'
+                   f'<div class="nk">{nk}</div>'
+                   f'<div class="say"><b>{int(a) if a else "<1"}</b> nokta<span>{_n(kayit)} kayıt</span></div></div>')
+    # sonuc: saldiri kayitlarinin ne kadari en buyuk 3 turde (gercek kayit sayilarindan)
+    sal_kayit = dag[dag.attack_cat != "Normal"].sort_values("count", ascending=False)
+    ilk3 = sal_kayit.head(3)
+    pay3 = 100 * float(ilk3["count"].sum()) / float(sal_kayit["count"].sum())
+    son = _belir(kf, "k-igw", dizi0 + len(adet) * satir_ara + .5, T)
+    ara = f"animation:k-ig-tur .45s ease {dizi0 - .3:.2f}s both"
     return (f'<style>{"".join(stil + kf)}</style><div class="k-igne">'
-            f'<div class="ust"><span><i style="background:#D1D5DB"></i>normal</span>'
-            f'<span><i style="background:{VURGU}"></i>saldırı: <b>{sayac}</b> / 1.000 nokta</span></div>'
-            f'<div class="iz">{noktalar}</div><div class="lej">{lej}</div>'
-            f'<div class="k-win" style="{son}">Her 1.000 kayıtta: {normal} normal · yalnız {saldiri} saldırı</div>'
-            f'<div class="k-cap" style="margin-top:6px">1 nokta ≈ {_n(toplam / N)} kayıt · oranlar gerçek, noktaların '
-            'yeri temsili · bir türün üstüne gel, noktaları işaretlensin</div></div>')
+            f'<div class="bas">Her 1.000 kayıttan <b>{sayac}</b> tanesi saldırı</div>'
+            f'<div class="ust"><span><i style="background:#D1D5DB"></i>normal ({normal})</span>'
+            f'<span><i style="background:{VURGU}"></i>saldırı ({saldiri})</span>'
+            f'<span>1 nokta ≈ {_n(toplam / N)} kayıt</span></div>'
+            f'<div class="iz">{noktalar}</div>'
+            f'<div class="ara" style="{ara}">Bu {saldiri} iğneyi samanlıktan çıkarıp türüne göre dizersek:</div>'
+            f'{turler}'
+            f'<div class="k-win" style="{son};margin-top:10px">Saldırı kayıtlarının %{_d(pay3, 0)}\'i yalnız 3 türde: '
+            f'{", ".join(ilk3["attack_cat"])}</div>'
+            '<div class="k-cap" style="margin-top:6px">Oranlar gerçek, ızgaradaki yerler temsili · bir türün üstüne '
+            'gel, ızgarada nerede olduğu görünsün</div></div>')
 
 
 def _hat_cizimi(V: dict, ek) -> str:
