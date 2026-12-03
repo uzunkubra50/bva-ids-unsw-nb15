@@ -22,7 +22,7 @@ Grubumuz 4 kişiden oluşmaktadır (5. rol olan mimari/performans görevleri den
 | **Ali Hüseyinoğlu** | 233311068 | Makine Öğrenmesi | `ali-model` | `notebooks/03_model.ipynb`, `app/sections/sec3_model_ali.py`, `requirements.txt` |
 | **Burhan Taş** | 223311046 | Mimari ve Performans | `burhan-mimari` | `notebooks/04_mimari_performans.ipynb`, `app/sections/sec4_mimari_burhan.py`, `docs/` |
 
-> **Ortak Sunum Arayüzü Hazır (`app/dashboard.py`):** 4 sekmeli açık tema Streamlit arayüzünün iskeleti ve 1. sekme (Kübra) hazırlandı. `main` dalını çektikten sonra yeni bir arayüz kurmayın; herkes kendi sonuçlarını (`docs/results/*.csv` ve `docs/figures/*.png`) yukarıdaki kendi `app/sections/secX_*.py` dosyasına eklesin. Çalıştırmak için: `streamlit run app/dashboard.py`. Yapay zekâ asistanları için ayrıntılı kurallar `AGENTS.md` dosyasındadır.
+> **Ortak Sunum Arayüzü Hazır (`app/dashboard.py`):** 4 sekmeli açık tema Streamlit arayüzünün iskeleti hazır; 1. sekme (Kübra) 8 adımlı sunum modu + veri sözlüğü olarak tamamlandı. `main` dalını çektikten sonra yeni bir arayüz kurmayın; herkes kendi sonuçlarını (`docs/results/*.csv` ve `docs/figures/*.png`) yukarıdaki kendi `app/sections/secX_*.py` dosyasına eklesin. Çalıştırmak için: `streamlit run app/dashboard.py`. Yapay zekâ asistanları için ayrıntılı kurallar `AGENTS.md` dosyasındadır.
 
 ---
 
@@ -31,15 +31,32 @@ Grubumuz 4 kişiden oluşmaktadır (5. rol olan mimari/performans görevleri den
 > **Önemli Bağımlılık:** Diğer tüm aşamalar Kübra'nın hazırlayacağı temizlenmiş Parquet ve örneklem dosyalarına bağlıdır. İlk aşamada Kübra veri setini hazırlarken diğer ekip üyeleri ortam kurulumlarını ve iskelet dosyalarını tamamlar.
 
 ### 1. Kübra Uzun — Veri ve Özellik Mühendisliği (`01_veri_hazirlama.ipynb`)
-- [ ] UNSW-NB15 veri setini indirip ortak Google Drive'a yüklemek ve bağlantıyı ekiple paylaşmak.
-- [ ] Ham CSV dosyalarının yapısını incelemek (başlık satırı kontrolü) ve `UNSW-NB15_features.csv` dosyasından **explicit schema** tanımlamak.
-- [ ] Ham veri özetini raporlamak (`df.show(5)`, kayıt ve sütun sayısı).
-- [ ] Veri kalitesi temizliği (eksik değerler, `Infinity`/`NaN`, tekrar eden satırlar, hatalı tipler) ve temizlik öncesi/sonrası karşılaştırma tablosu hazırlamak.
-- [ ] Normal / saldırı sınıf dağılımını bar grafiğiyle göstermek (sınıf dengesizliğini raporlamak).
-- [ ] CSV → Parquet dönüşümünü yapmak; dosya boyutu ve okuma süresi karşılaştırma tablosunu üretmek *(Burhan ile ortak)*.
-- [ ] 3 ölçekli deney veri setini üretmek: **100 bin**, **1 milyon** ve **5 milyon** kayıt *(5M seti sentetik olarak üretilecek ve yöntem açıkça belgelenecek)*.
-- [ ] Güvenlik odaklı özellik çıkarımı yapmak (IP, port, protokol, zaman, olay türü — örn. bir IP'nin 1 dakikada bağlandığı farklı port sayısı) ve her özelliğin gerekçesini açıklamak.
+- [x] UNSW-NB15 veri setini indirip ortak Google Drive'a yüklemek ve bağlantıyı ekiple paylaşmak.
+- [x] Ham CSV dosyalarının yapısını incelemek (başlık satırı kontrolü) ve `UNSW-NB15_features.csv` dosyasından **explicit schema** tanımlamak.
+- [x] Ham veri özetini raporlamak (`df.show(5)`, kayıt ve sütun sayısı).
+- [x] Veri kalitesi temizliği (eksik değerler, `Infinity`/`NaN`, tekrar eden satırlar, hatalı tipler) ve temizlik öncesi/sonrası karşılaştırma tablosu hazırlamak.
+- [x] Normal / saldırı sınıf dağılımını bar grafiğiyle göstermek (sınıf dengesizliğini raporlamak).
+- [x] CSV → Parquet dönüşümünü yapmak; dosya boyutu ve okuma süresi karşılaştırma tablosunu üretmek *(Burhan ile ortak)*.
+- [x] 3 ölçekli deney veri setini üretmek: **100 bin**, **1 milyon** ve **5 milyon** kayıt *(5M seti sentetik olarak üretilecek ve yöntem açıkça belgelenecek)*.
+- [x] Güvenlik odaklı özellik çıkarımı yapmak (IP, port, protokol, zaman, olay türü — örn. bir IP'nin 1 dakikada bağlandığı farklı port sayısı) ve her özelliğin gerekçesini açıklamak.
 - [ ] Çıktıları ortak Drive üzerinde `data/parquet/` ve `data/samples/` altında paylaşmak.
+
+#### Kübra — Ölçülen Sonuçlar
+
+Değerler `notebooks/01_veri_hazirlama.ipynb` çalıştırılarak üretildi; kaynak dosyalar `docs/results/` altındadır.
+
+| Konu | Sonuç | Kaynak |
+| :--- | :--- | :--- |
+| Ham veri | 4 CSV, **2.540.047** satır (resmi açıklamada 2.540.044), 49 sütun, başlık satırı yok | `kalite_once_sonra.csv` |
+| Temizlik | **480.633** birebir tekrar silindi, **6.426.676** boş hücre dolduruldu, **9** hatalı tip düzeltildi; `NaN`/`Infinity` ve etiket tutarsızlığı 0 | `kalite_once_sonra.csv` |
+| Temiz veri | **2.059.414** satır (ham verinin %81,1'i) | `kalite_once_sonra.csv` |
+| Sınıf dağılımı | %95,16 Normal, **%4,84 saldırı**; en büyük saldırı türü Exploits (27.599), en küçük Worms (171); saldırıların %75'i Exploits, Generic ve Fuzzers'ta | `sinif_dagilimi.csv` |
+| CSV vs. Parquet (Spark, yerel) | Disk 486,75 MB → **202,92 MB** (2,4 kat küçük); `count` 27,3 sn → 24,8 sn; 2 sütunlu sorgu bu ölçümde Parquet'te daha yavaş çıktı (9,8 sn → 18,2 sn) | `csv_vs_parquet.csv` |
+| Deney setleri | 100k (11,8 MB) · 1M (106,2 MB) · 5M sentetik (2.059.414 gerçek + 2.940.586 sentetik satır, `is_synthetic=1`, 616,7 MB); saldırı oranı üçünde de ≈ %4,8 | `veri_boyutlari.csv` |
+| Özellikler | **+12 sütun** (11 özellik + 1 `kaynak_dosya` takip sütunu), 49 → 61; 1 dakikalık pencerede IP başına bağlantı, farklı port ve farklı hedef sayısı; özellikli Parquet 213,6 MB | `ozellik_tablosu.csv`, `kubra_olcumler.csv` |
+| Sınav soruları | 3 adet 5 şıklı soru | `docs/sinav_sorulari_kubra.md` |
+
+Grafikler: `docs/figures/sinif_dagilimi.png`, `csv_vs_parquet.png`, `veri_boyutlari.png`, `port_tarama_gostergesi.png`. Alan açıklamaları: `docs/veri_sozlugu.md`.
 
 ### 2. Fetih Çakmak — Spark Analizi (`02_spark_analiz.ipynb`)
 - [ ] Kübra'nın ürettiği Parquet dosyalarını PySpark ile okumak.
