@@ -11,6 +11,8 @@ hesaplanir; hesaplanamayan sayi tahmin edilmez, "henüz hesaplanmadı" yazilir.
 """
 from pathlib import Path
 import html
+import random
+import re
 import threading
 import time
 
@@ -126,7 +128,7 @@ CSS = """
              margin-top:4px; }
 .k-nums .c.on .v { color:#14532D; }
 .k-nums .v.yok { font-size:18px; font-weight:600; color:#9CA3AF; font-style:italic; padding-top:8px; }
-.k-nums .s { font-size:16px; color:#6B7280; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-top:2px; }
+.k-nums .s { font-size:16px; color:#6B7280; line-height:1.35; overflow-wrap:anywhere; margin-top:2px; }
 
 /* sag panel: veri hatti adimlari (ilerleme) */
 .k-rail { background:#FFFFFF; border:1px solid #E5E7EB; border-radius:16px; padding:14px 14px 10px 14px;
@@ -172,6 +174,17 @@ CSS = """
 .k-cap { font-size:16px; color:#6B7280; margin:0 0 2px 0; }
 .k-not { font-size:20px; color:#374151; margin:6px 0 6px 0; }
 .k-hesap { font-size:17px; color:#6B7280; }
+.k-yaris { display:grid; grid-template-columns:max-content 1fr max-content; gap:14px 16px; align-items:center;
+           margin:10px 0 6px 0; }
+.k-yaris .ad { font-size:20px; font-weight:700; color:#111827; }
+.k-yaris .iz { position:relative; height:40px; background:#F3F4F6; border-radius:8px; overflow:hidden; }
+.k-yaris .dolu { height:100%; border-radius:8px; background-size:34px 34px;
+                 background-image:linear-gradient(45deg, rgba(255,255,255,.22) 25%, transparent 25%, transparent 50%,
+                 rgba(255,255,255,.22) 50%, rgba(255,255,255,.22) 75%, transparent 75%, transparent); }
+@keyframes k-akis { from { background-position:0 0; } to { background-position:34px 0; } }
+.k-yaris .rozet { position:absolute; right:10px; top:6px; font-size:17px; font-weight:700; color:#FFFFFF;
+                  background:#111827; border-radius:999px; padding:1px 12px; line-height:26px; }
+.k-yaris .sn { font-size:20px; font-weight:700; color:#111827; text-align:right; white-space:nowrap; }
 .k-soyle { border:2px solid #2E6F40; background:#F0FDF4; border-radius:12px; padding:12px 18px; font-size:20px;
            line-height:1.45; color:#111827; margin-top:8px; }
 .k-soyle > div { margin:3px 0; }
@@ -233,6 +246,49 @@ CSS = """
 .k-soz td.no { color:#6B7280; }
 .k-soz td.ad { font:700 16px ui-monospace,Consolas,monospace; color:#2E6F40; white-space:nowrap; }
 .k-soz td.tip { color:#6B7280; font-size:16px; white-space:nowrap; }
+/* grafik girisi: cubuklar sifirdan buyur (clip-path, Vega'nin konum transform'una dokunmaz), etiketler sonra */
+@keyframes k-gdikey { from { clip-path:inset(100% 0 0 0); } to { clip-path:inset(0 0 0 0); } }
+@keyframes k-gyatay { from { clip-path:inset(0 100% 0 0); } to { clip-path:inset(0 0 0 0); } }
+@keyframes k-gyazi { from { opacity:0; } to { opacity:1; } }
+[class*="st-key-k_grd_"] g.mark-rect.role-mark path { animation:k-gdikey .9s cubic-bezier(.2,.8,.2,1) both; }
+[class*="st-key-k_gry_"] g.mark-rect.role-mark path { animation:k-gyatay 1s cubic-bezier(.2,.8,.2,1) both; }
+[class*="st-key-k_gr"] g.mark-text.role-mark text { animation:k-gyazi .5s ease 1.1s both; }
+[class*="st-key-k_gr"] g.mark-rect.role-mark path:nth-child(2) { animation-delay:0.07s; }
+[class*="st-key-k_gr"] g.mark-rect.role-mark path:nth-child(3) { animation-delay:0.14s; }
+[class*="st-key-k_gr"] g.mark-rect.role-mark path:nth-child(4) { animation-delay:0.21s; }
+[class*="st-key-k_gr"] g.mark-rect.role-mark path:nth-child(5) { animation-delay:0.28s; }
+[class*="st-key-k_gr"] g.mark-rect.role-mark path:nth-child(6) { animation-delay:0.35s; }
+[class*="st-key-k_gr"] g.mark-rect.role-mark path:nth-child(7) { animation-delay:0.42s; }
+[class*="st-key-k_gr"] g.mark-rect.role-mark path:nth-child(8) { animation-delay:0.49s; }
+[class*="st-key-k_gr"] g.mark-rect.role-mark path:nth-child(9) { animation-delay:0.56s; }
+[class*="st-key-k_gr"] g.mark-rect.role-mark path:nth-child(10) { animation-delay:0.63s; }
+[class*="st-key-k_gr"] g.mark-rect.role-mark path:nth-child(11) { animation-delay:0.70s; }
+[class*="st-key-k_gr"] g.mark-rect.role-mark path:nth-child(12) { animation-delay:0.77s; }
+/* tekrar oynat dugmesi: sagda, kucuk */
+[class*="st-key-k_tk_"] { align-items:flex-end; margin:-4px 0 -12px 0; }
+[class*="st-key-k_tk_"] button { min-height:0; padding:0 4px; }
+[class*="st-key-k_tk_"] button p { font-size:15px; color:#2E6F40; font-weight:600; }
+/* veri hatti: kutudaki gercek sonuc */
+.k-hat { display:grid; grid-template-columns:repeat(4, 1fr); gap:26px 28px; margin:4px 0 16px 0; }
+.k-hat .k-node { position:relative; }
+.k-hat .ok { position:absolute; font-weight:700; font-size:20px; line-height:20px; color:#D1D5DB; }
+.k-hat .ok > span { display:inline-block; }
+.k-hat .ok.sol { left:-24px; top:50%; margin-top:-10px; }
+.k-hat .ok.ust { top:-24px; left:50%; margin-left:-10px; transform:rotate(90deg); }
+.k-hat .ok.sag { right:-24px; top:50%; margin-top:-10px; transform:rotate(180deg); }
+.k-node .v { display:block; font-size:15px; font-weight:800; color:#2E6F40; margin-top:6px; line-height:1.25;
+             font-variant-numeric:tabular-nums; }
+/* samanlikta igne */
+.k-igne .ust { display:flex; flex-wrap:wrap; gap:6px 24px; font-size:19px; margin:2px 0 10px 0; align-items:center; }
+.k-igne .ust i { display:inline-block; width:14px; height:14px; border-radius:50%; margin-right:6px; vertical-align:-1px; }
+.k-igne .ust b { font-variant-numeric:tabular-nums; }
+.k-igne .iz { display:grid; grid-template-columns:repeat(40, 1fr); gap:3px; }
+.k-igne .iz i { aspect-ratio:1; border-radius:50%; background:#D1D5DB; }
+.k-igne .iz i.s { background:#2E6F40; }
+.k-igne .lej { display:flex; flex-wrap:wrap; gap:6px 8px; margin:12px 0 8px 0; }
+.k-igne .lej span { font-size:16px; border:1px solid #E5E7EB; border-radius:999px; padding:3px 11px; cursor:default; }
+.k-igne .lej span.az { color:#6B7280; }
+.k-igne:has(.lej span:hover) .iz i { filter:opacity(.2); }
 .k-tag { display:inline-block; padding:3px 10px; border-radius:999px; font-size:18px; font-weight:700;
          margin:3px 5px 3px 0; background:#F3F4F6; color:#111827; font-family:ui-monospace,Consolas,monospace; }
 .k-win { background:#F0FDF4; border:2px solid #2E6F40; border-radius:12px; padding:8px 16px;
@@ -454,6 +510,17 @@ def _pq_bilgi(yol: Path, zaman: bool = False):
         return b
     except Exception:
         return None
+
+
+def _ek_sutun(proje: Path, V: dict):
+    """Ozellik adiminda eklenen sutunlar: (ham, eklenen, ozellik, takip) ya da None.
+    Tablodaki "stime_ts / ltime_ts" satiri 2 sutundur; kalan fark takip sutunudur (kaynak_dosya)."""
+    temiz, ozpq = _pq(proje, "unsw_nb15_clean"), _pq(proje, "unsw_nb15_features")
+    if not (temiz and ozpq) or V["tablo"] is None:
+        return None
+    ozellik = sum(len(o.split("/")) for o in V["tablo"]["ozellik"])
+    eklenen = ozpq["sutun"] - temiz["sutun"]
+    return temiz["sutun"], eklenen, ozellik, eklenen - ozellik
 
 
 @st.cache_data(show_spinner=False, ttl=900)
@@ -822,18 +889,7 @@ def adim_problem(proje: Path, V: dict):
     with sol:
         st.markdown('<div class="k-alt">Benim görevim: ham logu ekibin kullanabileceği hale getirmek</div>',
                     unsafe_allow_html=True)
-        dugumler = [
-            ("GİRDİ", "4 ham CSV", "başlıksız, kirli", "gray"),
-            ("ADIM 2", "Şema", "49 sütun ad + tip", ""),
-            ("ADIM 3", "Temizlik", "tekrar, boşluk", ""),
-            ("ADIM 4", "Dağılım", "dengesizlik", ""),
-            ("ADIM 5", "Parquet", "CSV ile kıyas", ""),
-            ("ADIM 6", "Deney seti", "100k · 1M · 5M", ""),
-            ("ADIM 7", "Özellik", "1 dk pencere", ""),
-        ]
-        st.markdown('<div class="k-flow">' + '<div class="ar">➜</div>'.join(
-            f'<div class="k-node {cls}"><span class="n">{n}</span>{ad}<span class="d">{d}</span></div>'
-            for n, ad, d, cls in dugumler) + '</div>', unsafe_allow_html=True)
+        _oynat_md("hat1", _hat_cizimi(V, _ek_sutun(proje, V)))
         st.markdown('<div class="k-alt" style="margin-top:10px">Ekibin geri kalanı benim çıktımla çalışıyor</div>'
                     '<div class="k-ekip">'
                     '<div><b>FETİH · SPARK ANALİZİ</b>Özellikli tam veri (Parquet)</div>'
@@ -936,13 +992,47 @@ def adim_ham(proje: Path, V: dict):
 BIR = "0.94 both"
 
 
+PARLA = "box-shadow:0 0 0 6px rgba(46,111,64,.22);"   # beliren ogede kisa yesil hale
+SONUK = "box-shadow:0 0 0 0 rgba(46,111,64,0);"
+
+
+def _tekrar(anahtar: str) -> int:
+    """Animasyonun ustunde kucuk 'Tekrar oynat' dugmesi; her basista artan kosu numarasi."""
+    k = f"k_tekrar_{anahtar}"
+    with st.container(key=f"k_tk_{anahtar}"):
+        if st.button("↻ Tekrar oynat", key=f"{k}_b", type="tertiary"):
+            st.session_state[k] = st.session_state.get(k, 0) + 1
+    return st.session_state.get(k, 0)
+
+
+def _yeniden(icerik: str, n: int) -> str:
+    """Keyframe adlarina kosu numarasi ekler: HTML degisince tarayici animasyonu bastan oynatir."""
+    if not n:
+        return icerik
+    for ad in sorted(set(re.findall(r"@keyframes ([\w-]+)", icerik)), key=len, reverse=True):
+        icerik = re.sub(rf"(?<![\w-]){re.escape(ad)}(?![\w-])", f"{ad}-r{n}", icerik)
+    return icerik
+
+
+def _oynat_md(anahtar: str, icerik: str, **_):
+    """Animasyonlu HTML'i 'Tekrar oynat' dugmesiyle birlikte basar."""
+    st.markdown(_yeniden(icerik, _tekrar(anahtar)), unsafe_allow_html=True)
+
+
+def _grafik(anahtar: str, grafik, **kw):
+    """Altair grafigini anahtarli kapta cizer; CSS cubuklari bu anahtara gore sifirdan buyutur
+    (k_grd_: dikey, k_gry_: yatay)."""
+    with st.container(key=anahtar):
+        st.altair_chart(grafik, **kw)
+
+
 def _belir(kf: list, ad: str, an: float, T: float) -> str:
     """an saniyesinde ziplayarak beliren oge icin animation degeri."""
     p = an / T * 100
-    kf.append(f"@keyframes {ad} {{ 0%,{p:.2f}% {{ opacity:0; transform:translateY(8px) scale(.7); }} "
-              f"{p + 2:.2f}% {{ opacity:1; transform:scale(1.1); }} {p + 4:.2f}%,96% {{ opacity:1; transform:none; }} "
-              "100% { opacity:0; } }")
-    return f"animation:{ad} {T}s ease {BIR}"
+    kf.append(f"@keyframes {ad} {{ 0%,{p:.2f}% {{ opacity:0; transform:translateY(8px) scale(.7); {SONUK} }} "
+              f"{p + 2:.2f}% {{ opacity:1; transform:scale(1.1); {PARLA} }} "
+              f"{p + 6:.2f}%,96% {{ opacity:1; transform:none; {SONUK} }} 100% {{ opacity:0; }} }}")
+    return f"animation:{ad} {T}s cubic-bezier(.2,.8,.2,1) {BIR}"
 
 
 def _sayac(kf: list, ad: str, degerler: list, anlar: list, T: float) -> str:
@@ -959,6 +1049,112 @@ def _sayac(kf: list, ad: str, degerler: list, anlar: list, T: float) -> str:
         kf.append(f"@keyframes {ad}{i} {{ {kare}}}")
         spanlar += f'<span style="animation:{ad}{i} {T}s step-end {BIR}">{d}</span>'
     return f'<span class="k-sayac">{spanlar}</span>'
+
+
+def _igne_cizimi(dag: pd.DataFrame):
+    """1.000 noktalik izgara, her nokta ~toplam/1.000 kayit: once normal dolar, sonra saldirilar yanar.
+
+    Oranlar gercek (sinif_dagilimi.csv); saldiri noktalarinin yeri tohumlu rastgele, yalniz temsili."""
+    N, SUT, T = 1000, 40, 8.5
+    toplam = float(dag["count"].sum())
+    pay = dag.set_index("attack_cat")["count"].astype(float) / toplam * N
+    normal = int(round(pay.get("Normal", 0.0)))
+    saldiri = N - normal
+    sal = pay.drop("Normal", errors="ignore").sort_values(ascending=False)
+    adet = sal.astype(int)
+    for k in (sal - adet).sort_values(ascending=False).index[:max(0, saldiri - int(adet.sum()))]:
+        adet[k] += 1
+    yerler = random.Random(42).sample(range(N), int(adet.sum()))
+    sinif_of, j = {}, 0
+    for ad, a in adet.items():
+        for _ in range(int(a)):
+            sinif_of[yerler[j]] = (ad, j)
+            j += 1
+    yan = lambda j: 2.8 + j * .05
+    kf = []
+    stil = ["@keyframes k-ig-gel { from { opacity:0; transform:scale(.3); } to { opacity:1; transform:none; } }",
+            f"@keyframes k-ig-yan {{ 0% {{ background:#D1D5DB; }} 45% {{ background:{VURGU}; "
+            f"box-shadow:0 0 0 4px rgba(46,111,64,.35); }} 100% {{ background:{VURGU}; {SONUK} }} }}",
+            ".k-igne .iz i { animation:k-ig-gel .35s ease both; }",
+            ".k-igne .iz i.s { animation-name:k-ig-gel, k-ig-yan; animation-duration:.35s, .6s; "
+            "animation-fill-mode:both; }"]
+    stil += [f".k-igne .iz i:nth-child(n+{r * SUT + 1}) {{ animation-delay:{.2 + r * .08:.2f}s; }}"
+             for r in range(N // SUT)]
+    stil += [f'.k-igne:has(.lej span[data-c="{ad}"]:hover) .iz i[data-c="{ad}"] {{ filter:none; '
+             'outline:2px solid #111827; outline-offset:1px; }' for ad in adet.index]
+    noktalar = ""
+    for i in range(N):
+        if i in sinif_of:
+            ad, j = sinif_of[i]
+            noktalar += (f'<i class="s" data-c="{ad}" style="animation-delay:{.2 + i // SUT * .08:.2f}s,'
+                         f'{yan(j):.2f}s"></i>')
+        else:
+            noktalar += "<i></i>"
+    sira = sorted(range(len(yerler)), key=lambda j: j)
+    sayac = _sayac(kf, "k-igs", [_n(k) for k in range(len(sira) + 1)], [yan(j) + .1 for j in sira], T)
+    lej = ""
+    for i, (ad, a) in enumerate(adet.items()):
+        kayit = _n(dag.loc[dag.attack_cat == ad, "count"].iloc[0])
+        metin = (f'<b style="color:{VURGU}">●</b> {ad} · {int(a)} nokta' if a else f"{ad} · 1 noktadan az ({kayit} kayıt)")
+        lej += (f'<span data-c="{ad}" class="{"" if a else "az"}" '
+                f'style="{_belir(kf, f"k-igl{i}", 5.4 + i * .15, T)}">{metin}</span>')
+    son = _belir(kf, "k-igw", 5.6 + len(adet) * .15, T)
+    return (f'<style>{"".join(stil + kf)}</style><div class="k-igne">'
+            f'<div class="ust"><span><i style="background:#D1D5DB"></i>normal</span>'
+            f'<span><i style="background:{VURGU}"></i>saldırı: <b>{sayac}</b> / 1.000 nokta</span></div>'
+            f'<div class="iz">{noktalar}</div><div class="lej">{lej}</div>'
+            f'<div class="k-win" style="{son}">Her 1.000 kayıtta: {normal} normal · yalnız {saldiri} saldırı</div>'
+            f'<div class="k-cap" style="margin-top:6px">1 nokta ≈ {_n(toplam / N)} kayıt · oranlar gerçek, noktaların '
+            'yeri temsili · bir türün üstüne gel, noktaları işaretlensin</div></div>')
+
+
+def _hat_cizimi(V: dict, ek) -> str:
+    """Veri hatti: kutular sirayla yanar, aradaki oklar yesile doner, her kutuda gercek sonuc belirir.
+    ek: _ek_sutun sonucu (ozellik adiminda eklenen sutunlar) ya da None."""
+    top, nrm = _normal(V)
+    once, sonra = _kal(V, "satir"), _kal(V, "satir", "sonra")
+    csv_mb, pq_mb = _fmt(V, "CSV", "disk_mb"), _fmt(V, "Parquet", "disk_mb")
+    b = V["boy"]
+    dugumler = [
+        ("GİRDİ", "4 ham CSV", "başlıksız, kirli", _g(once, lambda x: f"{_n(x)} satır")),
+        ("ADIM 2", "Şema", "49 sütun ad + tip", _g(len(V["sutunlar"]) if V["sutunlar"] else None,
+                                                    lambda x: f"{_n(x)} sütun")),
+        ("ADIM 3", "Temizlik", "tekrar, boşluk", _g(sonra, lambda x: f"{_n(x)} satır")),
+        ("ADIM 4", "Dağılım", "dengesizlik", _g(100 * (1 - nrm / top) if top else None,
+                                                lambda x: f"%{_d(x)} saldırı")),
+        ("ADIM 5", "Parquet", "CSV ile kıyas", _g(csv_mb / pq_mb if csv_mb and pq_mb else None,
+                                                  lambda x: f"{_d(x)} kat küçük")),
+        ("ADIM 6", "Deney seti", "100k · 1M · 5M", _g(float(b["satir"].max()) if b is not None else None,
+                                                       lambda x: f"{_n(x)} satıra kadar")),
+        ("ADIM 7", "Özellik", "1 dk pencere",
+         f"+{ek[1]} sütun<br>({ek[2]} özellik + {ek[3]} kaynak_dosya)" if ek else None),
+        ("ÇIKTI", "Ekip", "Fetih · Ali · Burhan", "3 bölüm kullanıyor"),
+    ]
+    # yilan duzeni: ust satir soldan saga, alt satir sagdan sola; ok yonu buna gore
+    yer = [(i + 1, 1) if i < 4 else (8 - i, 2) for i in range(len(dugumler))]
+    ok_tur = ["", "sol", "sol", "sol", "ust", "sag", "sag", "sag"]
+    T, bas, ara = 8.0, .4, .75
+    kf, parca = [], []
+    for i, (n, ad, d, v) in enumerate(dugumler):
+        an = bas + i * ara
+        p = an / T * 100
+        son = "#9CA3AF" if i == 0 else VURGU
+        kf.append(f"@keyframes k-hn{i} {{ 0%,{p:.2f}% {{ opacity:.4; border-color:#D1D5DB; transform:none; {SONUK} }} "
+                  f"{p + 3:.2f}% {{ opacity:1; border-color:{VURGU}; transform:translateY(-3px); {PARLA} }} "
+                  f"{p + 9:.2f}%,100% {{ opacity:1; border-color:{son}; transform:none; {SONUK} }} }}")
+        if i:
+            pa = (an - .3) / T * 100
+            kf.append(f"@keyframes k-ha{i} {{ 0%,{pa:.2f}% {{ color:#D1D5DB; }} "
+                      f"{pa + 2:.2f}% {{ color:{VURGU}; text-shadow:0 0 8px rgba(46,111,64,.6); }} "
+                      f"{pa + 6:.2f}%,100% {{ color:{VURGU}; text-shadow:none; }} }}")
+        ok = (f'<span class="ok {ok_tur[i]}"><span style="animation:k-ha{i} {T}s ease {BIR}">➜</span></span>'
+              if i else "")
+        deger = f'<span class="v" style="{_belir(kf, f"k-hv{i}", an + .25, T)}">{v or YOK}</span>'
+        kol, sat = yer[i]
+        parca.append(f'<div class="k-node{" gray" if i == 0 else ""}" style="grid-column:{kol};grid-row:{sat};'
+                     f'animation:k-hn{i} {T}s ease {BIR}">{ok}'
+                     f'<span class="n">{n}</span>{ad}<span class="d">{d}</span>{deger}</div>')
+    return f'<style>{"".join(kf)}</style><div class="k-hat">{"".join(parca)}</div>'
 
 
 def _huni(once, sonra, tekrar, bos, hatali):
@@ -1024,11 +1220,19 @@ def _pencere_cizimi():
     say_b = _sayac(kf, "k-wb", list(range(n + 1)), anlar, T)
     say_p = _sayac(kf, "k-wf", list(range(m + 1)), port_anlar, T)
     sonuc = _belir(kf, "k-ws", bas + len(olaylar) * ara + .4, T)
-    st.markdown(
+    # tek satirlik ozet: sayilar yukaridaki ornek olaylardan turetilir
+    ilk = [p for s, p in olaylar if s.startswith("12:00")]
+    tekrar = max(set(ilk), key=ilk.count)
+    sozle = {2: "iki", 3: "üç", 4: "dört", 5: "beş"}
+    sonraki = ", ".join(s for s, _ in olaylar if not s.startswith("12:00"))
+    ozet = (f"Örnek: 12:00'da {n} bağlantı var; port {tekrar} {sozle.get(ilk.count(tekrar), ilk.count(tekrar))} "
+            f"kez geldiği için farklı port sayısı {m}. {sonraki} bir sonraki dakikaya sayılır.")
+    _oynat_md("pencere",
         f'<style>{"".join(kf)}</style>'
         '<div class="k-soru">Aynı kaynak IP\'den gelen bağlantılar dakika dakika kutulanır:</div>'
         f'<div class="k-pen"><div class="kutu ana"><div class="bl">12:00 penceresi</div><div class="cipler">{kutu1}</div></div>'
         f'<div class="kutu"><div class="bl">12:01 penceresi</div><div class="cipler">{kutu2}</div></div></div>'
+        f'<div class="k-not">{ozet}</div>'
         f'<div class="k-olc"><div><span>src_baglanti_1dk</span><b>{say_b}</b>bağlantı</div>'
         f'<div><span>src_farkli_port_1dk</span><b>{say_p}</b>farklı port<div class="pl">{portlar}</div></div></div>'
         f'<div class="k-win" style="{sonuc}">12:00 penceresindeki {n} satırın hepsine yazılır: bağlantı = {n}, '
@@ -1075,7 +1279,7 @@ def _sentetik_cizimi(gercek: float, toplam: float, gun: float | None):
     kf.append(f"@keyframes k-scub {{ 0%,{p0:.2f}% {{ width:0; }} {p0 + 12:.2f}%,96% {{ width:{100 - pg:.1f}%; }} "
               "100% { width:0; } }")
     son = _belir(kf, "k-sson", 9.9, T)
-    st.markdown(
+    _oynat_md("sentetik", 
         f'<style>{"".join(kf)}</style><div class="k-adimlar">{rozet}</div>'
         '<table class="k-tbl k-sent"><tr><th></th><th>zaman</th><th>sbytes</th><th>is_synthetic</th></tr>'
         f'{govde}</table>'
@@ -1108,7 +1312,7 @@ def adim_temizlik(proje: Path, V: dict):
                 _yok("kalite_once_sonra.csv")
             else:
                 if once and sonra is not None:
-                    st.markdown(_huni(once, sonra, tekrar, bos, hatali), unsafe_allow_html=True)
+                    _oynat_md("huni", _huni(once, sonra, tekrar, bos, hatali))
                 satirlar = [
                     ("Satır sayısı", "satir", f"−{_n(once - sonra)} satır"),
                     ("Birebir tekrar eden satır", "tekrar_eden_satir", "tek kopya bırakıldı"),
@@ -1185,15 +1389,22 @@ def adim_dagilim(proje: Path, V: dict):
            ("NE YAPTIM", 'Temiz veride her sınıfı saydım: <code>groupBy("attack_cat").count()</code>.'))
     sol, sag = _govde()
     with sol:
-        a, b, _ = st.columns([1, 1, 1.4])
-        log = a.toggle("Logaritmik ölçek", value=False, key="k_log")
-        normalsiz = b.toggle("Normal'i gizle", value=False, key="k_nrm")
+        t0, t1 = st.tabs(["Samanlıkta iğne", "Sınıf sayıları (grafik)"])
+        with t0:
+            if dag is None:
+                _yok("sinif_dagilimi.csv")
+            else:
+                _oynat_md("igne", _igne_cizimi(dag))
+        with t1:
+            a, b, _ = st.columns([1, 1, 1.4])
+            log = a.toggle("Logaritmik ölçek", value=False, key="k_log")
+            normalsiz = b.toggle("Normal'i gizle", value=False, key="k_nrm")
     with sag:
         _neden("Neden sınıf dağılımına baktım?",
                f"Her kayda “normal” diyen bir model bile %{_g(yuzde, _d) or YOK} doğruluk alır ama tek bir saldırıyı "
                "yakalayamaz. Bu yüzden ekip accuracy yerine Precision, Recall ve F1 kullanıyor (Ali'nin bölümü).")
         _kod(KOD_DAGILIM)
-    with sol:
+    with t1:
         if dag is None:
             _yok("sinif_dagilimi.csv")
         else:
@@ -1230,7 +1441,7 @@ def adim_dagilim(proje: Path, V: dict):
                                                           baseline="bottom").encode(
                 x=alt.X("attack_cat:N", sort=SINIF_SIRASI), y=y_enc, text="t:N",
                 color=alt.Color("renk:N", scale=None))
-            st.altair_chart((g + yazi + ok).properties(height=330).configure(background="#FFFFFF"), width="stretch")
+            _grafik("k_grd_dag", (g + yazi + ok).properties(height=330).configure(background="#FFFFFF"), width="stretch")
     canli = None
     pq = proje / "data" / "parquet" / "unsw_nb15_clean"
     if pq.exists() and dag is not None:
@@ -1295,7 +1506,7 @@ def _sutun_cizimi(satir=6, sutun=14, secili=(3, 9)):
                 f'</b> / {toplam} hücre</div><span class="rz {ad}" style="animation:k-bit-{ad} {T}s ease {BIR}">{rozet}'
                 f'</span></div><div class="s">{aciklama}</div></div>')
 
-    st.markdown(
+    _oynat_md("sutun", 
         "<style>" + "".join(kf) + "</style>"
         '<div class="k-soru">Soruya <b>yalnız 2 sütun</b> lazım. İki format ne kadar veri okuyor?</div>'
         '<div class="k-iki">'
@@ -1445,7 +1656,7 @@ def adim_boyut(proje: Path, V: dict):
                     # renk sabit verilir: cubuklarin renk olcegiyle karismasin
                     katman += alt.Chart(p_).mark_text(fontSize=17, fontWeight="bold", align=hiza, color=renk).encode(
                         y=y_set, x=alt.X("x:Q", stack=None), text="t:N")
-                st.altair_chart(katman.properties(height=250).configure(background="#FFFFFF"), width="stretch")
+                _grafik("k_gry_boy", katman.properties(height=250).configure(background="#FFFFFF"), width="stretch")
                 st.markdown('<div class="k-note"><b>Sınırlama:</b> 5M seti sistemin <b>ölçeklenebilirliğini</b> '
                             '(süre, bellek) ölçmek içindir; modelin yeni saldırıları tanıyıp tanımadığını değil.</div>',
                             unsafe_allow_html=True)
@@ -1505,8 +1716,7 @@ def _ozellik_ipucu_css() -> str:
 
 def adim_ozellik(proje: Path, V: dict):
     oz, tablo = V["oz"], V["tablo"]
-    n_ozellik = len(tablo) if tablo is not None else None
-    temiz, ozpq = _pq(proje, "unsw_nb15_clean"), _pq(proje, "unsw_nb15_features")
+    ozpq = _pq(proje, "unsw_nb15_features")
     _baslik("Tek satır masum görünür, davranış ele verir")
     _serit(("SORUN", "Tek bir bağlantı kaydı zararsız görünebilir. Saldırı çoğu zaman <b>davranışta</b> görülür: "
                      "kısa sürede çok bağlantı, tek yönlü trafik."),
@@ -1556,7 +1766,7 @@ def adim_ozellik(proje: Path, V: dict):
             ok = (yazi.encode(x=x_enc, y=y_enc, text="t:N")
                   + nokta.mark_text(fontSize=17, baseline="bottom", color="#111827").encode(
                       x=x_enc, y=y_enc, text=alt.value("▼")))
-            st.altair_chart((g + g.mark_text(dy=-9, fontSize=14, fontWeight="bold").encode(text="etiket:N") + ok)
+            _grafik("k_grd_oz", (g + g.mark_text(dy=-9, fontSize=14, fontWeight="bold").encode(text="etiket:N") + ok)
                             .properties(height=320).configure(background="#FFFFFF"), width="stretch")
             tur = st.pills("Bir türe tıkla, açıklaması gelsin", [s for s in SINIF_SIRASI if s in set(v.attack_cat)],
                            key="k_tur")
@@ -1594,13 +1804,29 @@ def adim_ozellik(proje: Path, V: dict):
             if not t.empty:
                 st.markdown(f'<div class="k-tanim"><b>{t.iloc[0]["ozellik"]}</b>: {t.iloc[0]["tanim"]}</div>',
                             unsafe_allow_html=True)
-            with st.expander(f"Tüm yeni özellikler ({len(tablo)})"):
-                st.dataframe(tablo[["ozellik", "tanim"]].rename(columns={"ozellik": "özellik", "tanim": "tanım"}),
-                             hide_index=True, width="stretch")
+            # yalniz gorunum: iki sutunluk satiri belirt, sona takip sutununu ekle (veri dosyasi degismez)
+            goster = tablo[["ozellik", "tanim"]].copy()
+            goster["ozellik"] = goster["ozellik"].map(
+                lambda o: f"{o} (2 ayrı sütun)" if "/" in o else o)
+            goster.loc[len(goster)] = ["kaynak_dosya (+1 takip sütunu)",
+                                       "Satırın hangi ham CSV dosyasından geldiği; özellik değil, takip için"]
+            n_sutun = sum(len(o.split("/")) for o in tablo["ozellik"])
+            with st.expander(f"Tüm yeni özellikler ({n_sutun + 1} sütun)"):
+                st.markdown(f'<div class="k-cap">{n_sutun} özellik + 1 takip sütunu = {n_sutun + 1} yeni sütun</div>',
+                            unsafe_allow_html=True)
+                st.dataframe(goster.rename(columns={"ozellik": "özellik", "tanim": "tanım"}),
+                             hide_index=True, width="stretch", height=(len(goster) + 1) * 35 + 3)
         _kod(KOD_OZELLIK)
+    ek = _ek_sutun(proje, V)
+    if ek:
+        ham, eklenen, ozellik, takip = ek
+        k_eklenen = (f"+{eklenen}", f"{ozellik} yeni özellik + {takip} kaynak_dosya")
+        k_toplam = (f"{ham} → {ham + eklenen}", f"{ham} ham + {ozellik} özellik + {takip} takip")
+    else:
+        k_eklenen = k_toplam = (None, "")
     _sayilar([
-        ("Yeni özellik", _g(n_ozellik, _n), "ozellik_tablosu.csv"),
-        ("Sütun", f"{temiz['sutun']} → {ozpq['sutun']}" if temiz and ozpq else None, "temiz → özellikli"),
+        ("Eklenen sütun", *k_eklenen),
+        ("Toplam sütun", *k_toplam),
         ("Satır", _g(ozpq["satir"] if ozpq else None, _n), "özellikli Parquet"),
         ("Özellikli Parquet", _g(_olc(V, "ozellik_parquet_yazma", "disk_mb"), _m), "diskte"),
         ("Spark: üret + yaz", _g(_olc(V, "ozellik_parquet_yazma"), _s), "pencere + join + Parquet"),
@@ -1614,6 +1840,7 @@ def adim_ozet(proje: Path, V: dict):
     kat = csv_mb / pq_mb if csv_mb and pq_mb else None
     q_csv, q_pq = _fmt(V, "CSV", "iki_sutun_sorgu_sn"), _fmt(V, "Parquet", "iki_sutun_sorgu_sn")
     infer = _fmt(V, "CSV", "inferSchema_okuma_sn")
+    ek = _ek_sutun(proje, V)
     teslim = []
     if fmt is not None:
         teslim.append(("Temiz veri · Parquet", "data/parquet/unsw_nb15_clean", pq_mb, "Burhan · format kıyası"))
@@ -1636,6 +1863,8 @@ def adim_ozet(proje: Path, V: dict):
                              "yerine Precision / Recall / F1 gerektiğini gösteriyor."))
     sol, sag = _govde()
     with sol:
+        st.markdown('<div class="k-alt">Baştan sona veri hattı</div>', unsafe_allow_html=True)
+        _oynat_md("hat8", _hat_cizimi(V, ek))
         if teslim:
             govde = "".join(f'<tr><td><b>{ad}</b></td><td class="num">{_d(mb)} MB</td><td class="how">{kim}</td></tr>'
                             for ad, _yol, mb, kim in teslim)
@@ -1661,7 +1890,7 @@ def adim_ozet(proje: Path, V: dict):
         ("Temiz satır", _g(_kal(V, "satir", "sonra"), _n), "0 boş hücre"),
         ("Saldırı oranı", _g(100 * (1 - nrm / top) if top else None, lambda x: f"%{_d(x, 2)}"), "sınıf dengesizliği"),
         ("Parquet", _g(kat, lambda x: f"{_d(x)} kat küçük"), "CSV'ye göre disk"),
-        ("Yeni özellik", _g(len(V["tablo"]) if V["tablo"] is not None else None, _n), "IP · port · zaman · bayt"),
+        ("Eklenen sütun", f"+{ek[1]} sütun" if ek else None, f"{ek[2]} özellik + {ek[3]} kaynak_dosya" if ek else ""),
     ], "docs/results/*.csv")
 
 
