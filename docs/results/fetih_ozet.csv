@@ -1,0 +1,8 @@
+metrik,deger,aciklama
+toplam_kayit,2059414,Analiz edilen temiz kayit
+en_aktif_ip,59.166.0.4,"192,686 baglanti, saldiri orani %0.0"
+saldirgan_ag,175.45.176.0/24,"4 IP, saldiri orani %72.19"
+en_yogun_saat,12,"124,155 baglanti (UTC)"
+protokol_sayisi,135,126 protokolde trafigin tamami saldiri
+en_cok_bayt_gonderen,DoS,"ort. 49,286 bayt"
+en_yuksek_port_tarama,197,175.45.176.3 · 2015-02-18 02:12
