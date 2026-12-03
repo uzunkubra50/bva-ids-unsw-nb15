@@ -73,7 +73,7 @@ Grubumuz 4 kişiden oluşmaktadır (5. rol olan mimari/performans görevleri den
 ## Veri Seti: UNSW-NB15
 
 - **Resmi Kaynak:** https://research.unsw.edu.au/projects/unsw-nb15-dataset
-- **Ortak Google Drive Linki:** `[Kübra tarafından eklenecek]`
+- **Ortak Google Drive Linki:** https://drive.google.com/drive/folders/1AEaece31cCoITFyexqv1TKzSJMwZoU6X?usp=sharing
 - **İçerik:** Toplam **2.540.044** kayıt (`UNSW-NB15_1.csv` … `UNSW-NB15_4.csv`), **49 özellik + etiket** (`UNSW-NB15_features.csv`).
 - **Sınıflar:** Normal + 9 saldırı kategorisi (`Fuzzers`, `Analysis`, `Backdoors`, `DoS`, `Exploits`, `Generic`, `Reconnaissance`, `Shellcode`, `Worms`).
 - **Deney Ölçekleri:** 100 bin / 1 milyon / 5 milyon kayıt *(5M kayıt seti gerçek veri üzerinden sentetik ölçekleme ile üretilir ve gerçek veriden ayrı tutulur)*.
