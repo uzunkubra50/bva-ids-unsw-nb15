@@ -1,0 +1,34 @@
+# Spark + Jupyter ortamı (Burhan - mimari/performans)
+# Windows'ta winutils.exe gerektirmeden Spark çalıştırmak için Linux container.
+#
+#   docker compose up -d          → Jupyter: http://localhost:8888
+#                                   Spark UI (iş çalışırken): http://localhost:4040
+#
+# Ham CSV'leri bir kez volume'e kopyalayın (Windows'ta, repo kökünde):
+#   docker cp <ham_csv_klasoru>\. bva_spark:/home/jovyan/work/data/raw/
+services:
+  spark:
+    image: quay.io/jupyter/pyspark-notebook:spark-4.2.1
+    container_name: bva_spark
+    ports:
+      - "127.0.0.1:8888:8888"   # Jupyter (sadece bu bilgisayardan erişilir)
+      - "127.0.0.1:4040:4040"   # Spark UI
+    volumes:
+      # Repo kodu (notebook, app, docs) Windows klasöründen bağlanır
+      - .:/home/jovyan/work
+      # data/ klasörü Docker'ın kendi diskinde (named volume): Windows klasöründen
+      # okumak yavaştır ve süre/throughput ölçümlerini bozar. Notebook yolları değişmez.
+      - bva-data:/home/jovyan/work/data
+    # Root başlar, data volume sahipliğini jovyan'a verir, Jupyter'i jovyan ile çalıştırır
+    user: root
+    environment:
+      - CHOWN_EXTRA=/home/jovyan/work/data
+      - BVA_DRIVER_MEM=6g
+      - SPARK_DRIVER_MEMORY=6g
+      # pyspark imajda Spark'ın içinden gelir; komut satırından `python` ile de çalışsın
+      - PYTHONPATH=/usr/local/spark/python:/usr/local/spark/python/lib/py4j-0.10.9.9-src.zip
+    command: start-notebook.py --IdentityProvider.token=''
+    mem_limit: 9g
+
+volumes:
+  bva-data:
