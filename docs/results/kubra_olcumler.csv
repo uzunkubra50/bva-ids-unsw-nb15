@@ -1,0 +1,12 @@
+adim,sure_sn,jvm_heap_mb,disk_mb
+ham_csv_okuma_count,41.354,3098.5,
+tip_kontrol_agg,10.815,3161.5,
+kalite_once,36.647,4382.6,
+temizlik_count,37.45,5384.8,
+kalite_sonra,12.642,5620.8,
+ozellik_parquet_yazma,60.98,5810.4,213.64
+csv_yazma,123.621,5982.1,
+parquet_yazma,137.394,4630.0,
+100k_yazma,5.746,4028.1,
+1M_yazma,28.064,4478.1,
+5M_SENTETIK_yazma,152.831,3986.0,

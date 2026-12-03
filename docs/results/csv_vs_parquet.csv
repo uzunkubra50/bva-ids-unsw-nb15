@@ -1,0 +1,3 @@
+,disk_mb,yazma_sn,count_sn,tam_tarama_sn,iki_sutun_sorgu_sn,inferSchema_okuma_sn
+CSV,486.75,123.621,27.32,35.088,9.763,30.252
+Parquet,202.92,137.394,24.794,37.226,18.23,

@@ -1,0 +1,7 @@
+format,senaryo,medyan_sn,min_sn,max_sn
+CSV,count,27.32,24.049,33.067
+CSV,tam_tarama,35.088,23.975,46.065
+CSV,iki_sutun_sorgu,9.763,9.268,9.878
+Parquet,count,24.794,7.382,30.09
+Parquet,tam_tarama,37.226,34.74,40.548
+Parquet,iki_sutun_sorgu,18.23,16.129,21.214

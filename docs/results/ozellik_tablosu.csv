@@ -1,0 +1,11 @@
+ozellik,kaynak_sutunlar,tanim,neden
+stime_ts / ltime_ts,"stime, ltime",Unix epoch → timestamp,Zaman bazlı analiz ve pencere işlemleri için okunabilir zaman.
+dakika,stime_ts,Başlangıcın dakikaya yuvarlanmış hali,1 dakikalık pencere anahtarı. Ani trafik patlamaları dakika ölçeğinde görülür.
+saat,stime_ts,"Günün saati (0-23, UTC)",Mesai dışı saatlerde artan trafik şüphelidir. Fetih'in saatlik trafik analizi bunu kullanır.
+src_farkli_port_1dk,"srcip, dsport, dakika",Bir IP'nin 1 dk'da bağlandığı farklı hedef port sayısı,"**Port tarama göstergesi.** Normal istemci az sayıda servise bağlanır, tarayıcı (scanner) çok sayıda porta dokunur (Reconnaissance)."
+src_farkli_hedef_1dk,"srcip, dstip, dakika",Bir IP'nin 1 dk'da bağlandığı farklı hedef IP sayısı,**Host/ağ tarama** ve yayılan solucan (Worms) davranışı: tek kaynaktan çok sayıda hedefe yayılma.
+src_baglanti_1dk,"srcip, dakika",Bir IP'nin 1 dk'daki toplam bağlantı sayısı,**DoS / flood göstergesi.** Kısa sürede çok bağlantı açmak hizmet engelleme saldırılarının imzasıdır.
+byte_orani,"sbytes, dbytes",sbytes / (dbytes + 1),"Asimetrik trafik: istek çok, cevap yok → DoS/exploit denemesi. Tersi → veri sızdırma (exfiltration)."
+paket_basi_byte,"sbytes, dbytes, spkts, dpkts",Toplam bayt / toplam paket,"Çok küçük paketler tarama/flood, alışılmadık büyük paketler shellcode/exploit yükü taşıyabilir."
+port_sinifi,dsport,well_known (0-1023) / registered / dynamic / yok,Saldırılar çoğunlukla bilinen servis portlarını hedefler. Kategorik özellik olarak modele girer.
+iyi_bilinen_port,dsport,dsport 0-1023 ise 1,"port_sinifi'nin ikili (binary) basit hali, ağaç modelleri için kolay bölme noktası."

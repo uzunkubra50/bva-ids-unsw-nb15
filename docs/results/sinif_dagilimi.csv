@@ -1,0 +1,11 @@
+attack_cat,count,oran_%
+Normal,1959771,95.162
+Exploits,27599,1.34
+Generic,25378,1.232
+Fuzzers,21795,1.058
+Reconnaissance,13357,0.649
+DoS,5665,0.275
+Analysis,2184,0.106
+Backdoors,1983,0.096
+Shellcode,1511,0.073
+Worms,171,0.008

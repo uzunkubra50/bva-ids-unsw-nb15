@@ -1,6 +1,7 @@
 data/
 *.parquet
 *.csv
+!docs/results/*.csv
 spark-warehouse/
 metastore_db/
 .ipynb_checkpoints/

@@ -1,0 +1,4 @@
+set,satir,gercek,sentetik,saldiri_%,disk_mb,yazma_sn,klasor
+100k,100000,100000,0,4.84,11.77,5.746,data/samples/unsw_100k
+1M,1000000,1000000,0,4.86,106.22,28.064,data/samples/unsw_1m
+5M_SENTETIK,5000000,2059414,2940586,4.84,616.72,152.831,data/samples/unsw_5m_SENTETIK
