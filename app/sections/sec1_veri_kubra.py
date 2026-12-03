@@ -269,6 +269,21 @@ CSS = """
 [class*="st-key-k_tk_"] button { min-height:0; padding:0 4px; }
 [class*="st-key-k_tk_"] button p { font-size:15px; color:#2E6F40; font-weight:600; }
 /* veri hatti: kutudaki gercek sonuc */
+.k-kim { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:16px; margin:4px 0 12px 0; }
+.k-kim .kart { background:#FFFFFF; border:1px solid #E5E7EB; border-radius:16px; padding:14px 18px; }
+.k-kim .bl, .k-bs .bl { font-size:15px; font-weight:800; letter-spacing:.08em; color:#2E6F40; margin-bottom:6px; }
+.k-kim .sat { display:grid; grid-template-columns:84px minmax(0, 1fr); gap:10px; padding:5px 0;
+              border-top:1px solid #F3F4F6; font-size:20px; line-height:1.3; color:#111827; }
+.k-kim .sat span { font-size:16px; color:#6B7280; padding-top:3px; }
+.k-kim .alt { font-size:15px; color:#9CA3AF; margin-top:6px; }
+.k-bs { background:#FFFFFF; border:1px solid #E5E7EB; border-radius:16px; padding:14px 18px; margin:0 0 6px 0; }
+.k-bs .s { display:grid; grid-template-columns:72px minmax(0, 1fr); align-items:center; gap:12px; margin:8px 0; }
+.k-bs .ad { font-size:18px; font-weight:700; color:#374151; }
+.k-bs .iz { position:relative; height:40px; background:#F3F4F6; border-radius:8px; overflow:hidden; }
+.k-bs .dolu { height:100%; border-radius:8px; display:flex; align-items:center; padding:0 14px; color:#FFFFFF;
+              font-size:20px; font-weight:800; white-space:nowrap; overflow:hidden; }
+.k-bs .fark { position:absolute; right:12px; top:0; line-height:40px; font-size:18px; font-weight:700; color:#6B7280; }
+.k-bs .not { font-size:18px; color:#374151; margin-top:4px; }
 .k-hat { display:grid; grid-template-columns:repeat(4, 1fr); gap:26px 28px; margin:4px 0 16px 0; }
 .k-hat .k-node { position:relative; }
 .k-hat .ok { position:absolute; font-weight:700; font-size:20px; line-height:20px; color:#D1D5DB; }
@@ -875,6 +890,73 @@ def _kiyas_html(oz: pd.DataFrame, sinif: str, ortanca: dict | None) -> str:
             f'<th style="text-align:right">{sinif}</th><th>Fark</th></tr>{govde}</table>')
 
 
+def _kimlik_cizimi(proje: Path, V: dict, temiz) -> str:
+    """Veri kimligi: veri nereden geldi, bir satir neyi anlatir, basta ve sonda kac kayit var (gercek sayilar)."""
+    T = 9.0
+    kf = []
+
+    def kay(ad, an):
+        p = an / T * 100
+        kf.append(f"@keyframes {ad} {{ 0%,{p:.2f}% {{ opacity:0; transform:translateX(-10px); }} "
+                  f"{p + 4:.2f}%,100% {{ opacity:1; transform:none; }} }}")
+        return f"animation:{ad} {T}s ease {BIR}"
+
+    def sat(ad, deger, an, k):
+        return (f'<div class="sat" style="{kay(k, an)}"><span>{ad}</span>'
+                f'<div>{deger if deger is not None else YOK}</div></div>')
+
+    tarih = lambda t: pd.to_datetime(t, unit="s", utc=True).strftime("%d.%m.%Y")  # noqa: E731
+    zaman = f"{tarih(temiz['t0'])} → {tarih(temiz['t1'])}" if temiz and "t0" in temiz else None
+    saldiri = len(V["dag"]) - 1 if V["dag"] is not None else None
+    sol = [("Veri seti", "<b>UNSW-NB15</b>"),
+           ("Üreten", "UNSW Canberra · Cyber Range Lab"),
+           ("Trafik", "gerçek trafik + üretilmiş saldırı"),
+           ("Dosya", _g(V["ham_mb"], lambda x: f"4 ham CSV · {_m(x, 0)}")),
+           ("Alan", _g(len(V["sutunlar"]) if V["sutunlar"] else None, lambda x: f"{x} sütun (başlıksız)")),
+           ("Sınıf", _g(saldiri, lambda x: f"Normal + {x} saldırı türü")),
+           ("Zaman", zaman)]
+    kart1 = "".join(sat(a, d, .3 + i * .2, f"k-ki{i}") for i, (a, d) in enumerate(sol))
+
+    # bir satir ornegi: UNSW-NB15_1.csv'nin ilk satiri, oldugu gibi
+    f1, adlar, sag = proje / "data" / "raw" / "UNSW-NB15_1.csv", V["sutunlar"], []
+    if f1.exists() and adlar:
+        r = [str(x).lstrip("﻿").strip() for x in _ham_ilk_satirlar(str(f1), 1).iloc[0]]
+        h = {ad: r[i] for i, ad in enumerate(adlar) if i < len(r)}
+        sinif = h.get("attack_cat") or "Normal"
+        sag = [("Kaynak", f"{h['srcip']} : {h['sport']}"),
+               ("Hedef", f"{h['dstip']} : {h['dsport']}"),
+               ("Protokol", f"{h['proto']} · {h['service'] if h['service'] != '-' else 'servis yok'}"),
+               ("Bayt", f"{_n(int(h['sbytes']))} gitti · {_n(int(h['dbytes']))} geldi"),
+               ("Zaman", pd.to_datetime(int(h["stime"]), unit="s", utc=True).strftime("%d.%m.%Y %H:%M")),
+               ("Etiket", f"<b>{sinif}</b> (label = {h['label']})")]
+    kart2 = ("".join(sat(a, d, 1.9 + i * .2, f"k-kr{i}") for i, (a, d) in enumerate(sag)) if sag
+             else f'<div class="sat"><div>{YOK}</div></div>')
+
+    # basta -> sonda
+    once, sonra, tekrar = _kal(V, "satir"), _kal(V, "satir", "sonra"), _kal(V, "tekrar_eden_satir")
+    bos, hatali = _kal(V, "eksik_hucre"), _kal(V, "hatali_tip")
+    alt = ""
+    if once and sonra:
+        oran = 100 * sonra / once
+        p = lambda s: f"{s / T * 100:.2f}"  # noqa: E731
+        kf.append(f"@keyframes k-kbh {{ 0%,{p(3.5)}% {{ width:0; }} {p(4.3)}%,100% {{ width:100%; }} }}")
+        kf.append(f"@keyframes k-kbt {{ 0%,{p(4.5)}% {{ width:0; }} {p(5.7)}%,100% {{ width:{oran:.1f}%; }} }}")
+        notlar = [f"<b>{_n(tekrar)}</b> birebir tekrar silindi" if tekrar else "",
+                  f"<b>{_n(bos)}</b> boş hücre dolduruldu" if bos else "",
+                  f"<b>{_n(hatali)}</b> hatalı tip düzeltildi" if hatali else ""]
+        alt = (f'<div class="k-bs"><div class="bl">BAŞTA → SONDA</div>'
+               f'<div class="s"><div class="ad">Ham</div><div class="iz"><div class="dolu" style="background:{GRI};'
+               f'animation:k-kbh {T}s ease-out {BIR}">{_n(once)} satır</div></div></div>'
+               f'<div class="s"><div class="ad">Temiz</div><div class="iz"><div class="dolu" style="background:{VURGU};'
+               f'animation:k-kbt {T}s ease-out {BIR}">{_n(sonra)} satır · %{_d(oran)}</div>'
+               f'<span class="fark" style="{kay("k-kbf", 5.8)}">−{_n(once - sonra)}</span></div></div>'
+               f'<div class="not" style="{kay("k-kbn", 6.1)}">{" · ".join(n for n in notlar if n)}</div></div>')
+    return (f'<style>{"".join(kf)}</style><div class="k-kim">'
+            f'<div class="kart"><div class="bl">VERİ NEREDEN?</div>{kart1}</div>'
+            f'<div class="kart"><div class="bl">BİR SATIR = BİR AĞ BAĞLANTISI</div>{kart2}'
+            '<div class="alt">UNSW-NB15_1.csv dosyasının ilk satırı, olduğu gibi</div></div></div>' + alt)
+
+
 # ================================================================ ADIMLAR
 def adim_problem(proje: Path, V: dict):
     ham_satir, temiz = _kal(V, "satir"), _pq(proje, "unsw_nb15_features", zaman=True)
@@ -887,8 +969,10 @@ def adim_problem(proje: Path, V: dict):
                          "özellikler ürettim."))
     sol, sag = _govde()
     with sol:
-        st.markdown('<div class="k-alt">Benim görevim: ham logu ekibin kullanabileceği hale getirmek</div>',
-                    unsafe_allow_html=True)
+        st.markdown('<div class="k-alt">Neyi analiz ediyorum?</div>', unsafe_allow_html=True)
+        _oynat_md("kimlik", _kimlik_cizimi(proje, V, temiz))
+        st.markdown('<div class="k-alt" style="margin-top:10px">Benim görevim: ham logu ekibin kullanabileceği '
+                    'hale getirmek</div>', unsafe_allow_html=True)
         _oynat_md("hat1", _hat_cizimi(V, _ek_sutun(proje, V)))
         st.markdown('<div class="k-alt" style="margin-top:10px">Ekibin geri kalanı benim çıktımla çalışıyor</div>'
                     '<div class="k-ekip">'
