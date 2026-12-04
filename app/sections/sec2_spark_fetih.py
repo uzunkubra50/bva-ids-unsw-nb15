@@ -111,17 +111,26 @@ def _ip_dakika(path: str):
 
 
 def _bar_xoffset(veri, x, y, renk_alan, renkler, log=False, sira=None, h=340, ytitle=None):
-    y_enc = alt.Y(f"{y}:Q", title=ytitle or y,
-                  scale=alt.Scale(type="log") if log else alt.Undefined,
-                  axis=alt.Axis(labelFontSize=12, titleFontSize=13))
-    return alt.Chart(veri).mark_bar(cornerRadiusTopLeft=3, cornerRadiusTopRight=3).encode(
+    veri = veri[veri[y] > 0].copy() if log else veri
+    if log:
+        # Log olcekte cubuk 0'dan baslayamaz (log 0 tanimsiz): tabani 1'e sabitle, yoksa hic cizilmez
+        veri["taban"] = 1
+        y_enc = alt.Y(f"{y}:Q", title=(ytitle or y) + " (log)",
+                      scale=alt.Scale(type="log", domain=[1, float(veri[y].max()) * 2]),
+                      axis=alt.Axis(labelFontSize=12, titleFontSize=13, format="~s"))
+    else:
+        y_enc = alt.Y(f"{y}:Q", title=ytitle or y, axis=alt.Axis(labelFontSize=12, titleFontSize=13))
+    enc = dict(
         x=alt.X(f"{x}:N", sort=sira, title=None, axis=alt.Axis(labelAngle=-30, labelFontSize=13, labelOverlap=False)),
         xOffset=alt.XOffset(f"{renk_alan}:N"),
         y=y_enc,
         color=alt.Color(f"{renk_alan}:N", scale=alt.Scale(domain=list(renkler), range=list(renkler.values())),
                         legend=alt.Legend(title=None, orient="top", labelFontSize=13)),
         tooltip=[x, renk_alan, alt.Tooltip(f"{y}:Q", format=",")],
-    ).properties(height=h)
+    )
+    if log:
+        enc["y2"] = alt.Y2("taban:Q")
+    return alt.Chart(veri).mark_bar(cornerRadiusTopLeft=3, cornerRadiusTopRight=3).encode(**enc).properties(height=h)
 
 
 # ---------------------------------------------------------------- adimlar
