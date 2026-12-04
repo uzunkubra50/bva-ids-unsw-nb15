@@ -1,0 +1,3 @@
+senaryo,ozellik_sayisi,accuracy,precision,recall,f1,roc_auc,pr_auc,tn,fp,fn,tp,fpr,fnr
+Sadece Ham UNSW-NB15 Özellikleri,43,0.98612,0.77832,0.99969,0.87522,0.99929,0.98691,187488,2773,3,9736,0.01457,0.00031
+Ham + Kübra'nın Güvenlik Özellikleri,51,0.98638,0.78169,0.99928,0.87719,0.99942,0.98921,187543,2718,7,9732,0.01429,0.00072

@@ -1,0 +1,11 @@
+metrik,deger
+donanim,Darwin 27.0.0 (arm64) · 10 çekirdek · 24.0 GB RAM
+en_iyi_sklearn_model,HistGradientBoosting
+en_iyi_sklearn_f1,0.87719
+en_iyi_sklearn_recall,0.99928
+en_iyi_sklearn_precision,0.78169
+en_iyi_spark_model,Spark GBTClassifier
+en_iyi_spark_f1,0.8715
+dummy_accuracy,0.9513
+dummy_f1,0.0
+optimum_esik,0.9
