@@ -323,9 +323,9 @@ CSS = """
 .k-esle .ust { font-size:20px; line-height:1.4; color:#111827; margin:2px 0 10px 0; }
 .k-esle code { font-family:ui-monospace,Consolas,monospace; }
 .k-esle .ust code { font-size:18px; }
-.k-esle .bas { display:grid; grid-template-columns:1fr 34px 210px; gap:10px; font-size:16px; font-weight:700;
+.k-esle .bas { display:grid; grid-template-columns:minmax(0,1fr) 34px 200px; gap:10px; font-size:16px; font-weight:700;
                color:#6B7280; padding:0 4px 4px 4px; }
-.k-esle .sat { display:grid; grid-template-columns:1fr 34px 210px; gap:10px; align-items:center;
+.k-esle .sat { display:grid; grid-template-columns:minmax(0,1fr) 34px 200px; gap:10px; align-items:center;
                border-top:1px solid #E5E7EB; padding:8px 4px; }
 .k-esle .ham { display:flex; flex-wrap:wrap; gap:6px; font-size:20px; }
 .k-esle .y { display:inline-flex; flex-wrap:wrap; align-items:baseline; column-gap:8px; background:#F3F4F6; border-radius:10px;
@@ -340,8 +340,12 @@ CSS = """
 .k-esle i.bos { font-style:italic; color:#6B7280; }
 .k-esle .ok { font-size:24px; font-weight:800; color:#2E6F40; text-align:center; }
 .k-esle .tem b { display:block; font-size:21px; font-weight:800; color:#14532D; }
-.k-esle .tem span { font-size:16px; color:#6B7280; font-variant-numeric:tabular-nums; }
+.k-esle .tem > span { font-size:16px; color:#6B7280; font-variant-numeric:tabular-nums; }
 .k-esle .dogru .ham { font-size:20px; color:#374151; }
+.k-esle .k-terim { border-bottom-width:2px; }
+.k-esle .sat:hover { position:relative; z-index:20; }
+.k-esle .tem .k-terim:hover::after { left:auto; right:0; }
+.k-esle .tem .k-terim:hover::before { left:auto; right:14px; }
 .k-esle .alt { font-size:16px; color:#6B7280; margin-top:8px; line-height:1.4; }
 .k-win { background:#F0FDF4; border:2px solid #2E6F40; border-radius:12px; padding:8px 16px;
          font-size:21px; font-weight:800; color:#14532D; }
@@ -837,6 +841,13 @@ def _yazim_goster(v: str) -> str:
     return "".join('<i class="sp"></i>' if ch == " " else html.escape(ch) for ch in v)
 
 
+def _sinif_ipucu(ad: str, metin: str | None = None) -> str:
+    """Sinif adini, uzerine gelince ne oldugunu soyleyen ipucuna sarar."""
+    tr, ne = SINIF_TR.get(ad, ("", ""))
+    tip = f"{ad} ({tr}): {ne}" if tr else ad
+    return f'<span class="k-terim" data-tip="{html.escape(tip)}">{metin if metin is not None else html.escape(ad)}</span>'
+
+
 def _esleme_html(ham: pd.Series, no: int) -> str:
     gruplar: dict[str, list] = {}
     for v, n in ham.items():
@@ -850,23 +861,23 @@ def _esleme_html(ham: pd.Series, no: int) -> str:
     for i, k in enumerate(sira):
         g = sorted(sorunlu[k], key=lambda x: -x[1])
         hucre = "".join(
-            f'<span class="y{" ok" if not _yazim_sorun(v) else ""}"><code>{_yazim_goster(v)}</code><b>{_n(n)}</b>'
+            f'<span class="y{" ok" if not _yazim_sorun(v) else ""}"><code>{_sinif_ipucu(k, _yazim_goster(v))}</code><b>{_n(n)}</b>'
             + (f'<em>{_yazim_sorun(v)}</em>' if _yazim_sorun(v) else '<em class="d">doğru yazım</em>') + '</span>'
             for v, n in g)
         satirlar.append(
             f'<div class="sat" style="animation:k-es{no} .5s ease {.15 + i * .35:.2f}s both">'
             f'<div class="ham">{hucre}</div><div class="ok">→</div>'
-            f'<div class="tem"><b>{html.escape(k)}</b><span>{_n(sum(n for _, n in g))} satır</span></div></div>')
+            f'<div class="tem"><b>{_sinif_ipucu(k)}</b><span>{_n(sum(n for _, n in g))} satır</span></div></div>')
     if dogru:
         satirlar.append(
             f'<div class="sat dogru" style="animation:k-es{no} .5s ease {.15 + len(sira) * .35:.2f}s both">'
-            f'<div class="ham">{" · ".join(html.escape(k) for k in dogru)}</div><div class="ok">→</div>'
+            f'<div class="ham">{" · ".join(_sinif_ipucu(k) for k in dogru)}</div><div class="ok">→</div>'
             f'<div class="tem"><b>✓ değişmedi</b><span>zaten tek yazım</span></div></div>')
     return (f"<style>@keyframes k-es{no} {{ from {{ opacity:0; transform:translateX(-14px); }} "
             f"to {{ opacity:1; transform:none; }} }}</style>"
             '<div class="k-esle"><div class="ust">Aynı sınıf farklı yazılınca Spark onu <b>ayrı sınıf</b> sayar. '
             'Temizlikte boşluklar kırpıldı, <code>Backdoor</code> → <code>Backdoors</code> yapıldı, '
-            'boş hücrelere <code>Normal</code> yazıldı.</div>'
+            'boş hücrelere <code>Normal</code> yazıldı. Saldırı türünün ne olduğunu görmek için adın üstüne gel.</div>'
             '<div class="bas"><span>Ham dosyadaki yazımlar</span><span></span><span>Temiz sınıf</span></div>'
             + "".join(satirlar)
             + f'<div class="k-win" style="margin-top:10px">{len(ham)} farklı ham yazım → {len(gruplar)} temiz sınıf</div>'
