@@ -595,7 +595,7 @@ def _veriler(proje_s: str) -> dict:
     V = {"kal": oku("kalite_once_sonra.csv", index_col=0), "dag": oku("sinif_dagilimi.csv"),
          "fmt": oku("csv_vs_parquet.csv", index_col=0), "olc": oku("kubra_olcumler.csv"),
          "oz": oku("ozellik_sinif_ortalamalari.csv"), "tablo": oku("ozellik_tablosu.csv"),
-         "boy": oku("veri_boyutlari.csv")}
+         "boy": oku("veri_boyutlari.csv"), "disk": oku("csv_vs_parquet_disk.csv")}
     hamlar = [raw / f"UNSW-NB15_{i}.csv" for i in range(1, 5)]
     V["ham_mb"] = sum(p.stat().st_size for p in hamlar) / 2**20 if all(p.exists() for p in hamlar) else None
     V["ham1_mb"] = hamlar[0].stat().st_size / 2**20 if hamlar[0].exists() else None
@@ -627,6 +627,15 @@ def _fmt(V, satir, kol):
     f = V["fmt"]
     return None if f is None or satir not in f.index or kol not in f.columns or pd.isna(f.loc[satir, kol]) \
         else float(f.loc[satir, kol])
+
+
+def _disk(V, konum: str, fmt: str, senaryo: str = "iki_sutun_sorgu"):
+    """csv_vs_parquet_disk.csv: ayni olcumun proje diski (/mnt/c) ve Linux diski tekrari."""
+    d = V.get("disk")
+    if d is None:
+        return None
+    r = d.loc[(d["konum"] == konum) & (d["format"] == fmt) & (d["senaryo"] == senaryo), "medyan_sn"]
+    return float(r.iloc[0]) if len(r) and pd.notna(r.iloc[0]) else None
 
 
 def _normal(V):
@@ -1745,6 +1754,7 @@ def adim_format(proje: Path, V: dict):
     kat = csv_mb / pq_mb if csv_mb and pq_mb else None
     q_csv, q_pq = _fmt(V, "CSV", "iki_sutun_sorgu_sn"), _fmt(V, "Parquet", "iki_sutun_sorgu_sn")
     pq_hizli = q_csv is not None and q_pq is not None and q_pq < q_csv
+    l_csv, l_pq = _disk(V, "linux_diski", "CSV"), _disk(V, "linux_diski", "Parquet")
     temiz = _pq(proje, "unsw_nb15_clean")
     _baslik("Aynı veri, iki format: CSV mi Parquet mi?")
     _serit(("SORUN", "Ekip aynı veriyi defalarca okuyacak: hangi format daha az yer kaplar, daha hızlı cevap verir?"),
@@ -1773,6 +1783,27 @@ def adim_format(proje: Path, V: dict):
                     st.markdown(_yaris_html(t_csv, t_pq, n_pq, st.session_state.get("k_yaris_no", 0)),
                                 unsafe_allow_html=True)
         with t3:
+            if V.get("disk") is not None:
+                senler = [("Satır sayma", "count"), ("Tüm sütunları tarama", "tam_tarama"),
+                          ("2 sütunlu sorgu", "iki_sutun_sorgu")]
+                govde = ""
+                for ad, sn in senler:
+                    hucre = ""
+                    for konum in ("linux_diski", "proje_diski"):
+                        a, b = _disk(V, konum, "CSV", sn), _disk(V, konum, "Parquet", sn)
+                        ka = "g" if a is not None and b is not None and a < b else ""
+                        kb = "g" if a is not None and b is not None and b < a else ""
+                        hucre += (f'<td class="num {ka}">{_g(a, _d, 2) or "—"}</td>'
+                                  f'<td class="num {kb}">{_g(b, _d, 2) or "—"}</td>')
+                    govde += f"<tr><td>{ad}</td>{hucre}</tr>"
+                st.markdown('<div class="k-alt2" style="margin-top:0">Aynı ölçüm iki diskte (sn · 3 tekrar, medyan)</div>'
+                            '<table class="k-tbl"><tr><th></th><th colspan="2" style="text-align:center">Linux diski</th>'
+                            '<th colspan="2" style="text-align:center">Windows diski (/mnt/c)</th></tr>'
+                            '<tr><th>Senaryo</th><th style="text-align:right">CSV</th><th style="text-align:right">Parquet</th>'
+                            '<th style="text-align:right">CSV</th><th style="text-align:right">Parquet</th></tr>'
+                            + govde + '</table><div class="k-cap" style="margin-top:6px">Aynı dosyalar, aynı kod. '
+                            'Windows diskinden okumak iki formatı da 15–30 kat yavaşlatıyor; Linux diskinde Parquet '
+                            'her senaryoda önde.</div>', unsafe_allow_html=True)
             f = V["fmt"]
             if f is None:
                 _yok("csv_vs_parquet.csv")
@@ -1788,12 +1819,19 @@ def adim_format(proje: Path, V: dict):
                     kb = "g" if a is not None and b is not None and b < a else ""
                     govde += (f'<tr><td>{ad}</td><td class="num {ka}">{_g(a, _d, h) or "—"}</td>'
                               f'<td class="num {kb}">{_g(b, _d, h) or "—"}</td></tr>')
-                st.markdown('<table class="k-tbl"><tr><th>Spark · 3 tekrar, medyan</th>'
+                st.markdown('<div class="k-alt2">İlk ölçüm · Windows diski (/mnt/c)</div>'
+                            '<table class="k-tbl"><tr><th>Spark · 3 tekrar, medyan</th>'
                             '<th style="text-align:right">CSV</th><th style="text-align:right">Parquet</th></tr>'
                             + govde + '</table><div class="k-cap" style="margin-top:6px">Yeşil: o satırda daha '
                             'iyi olan format · “—”: ölçülmedi</div>', unsafe_allow_html=True)
     with sag:
-        if pq_hizli:
+        if l_csv and l_pq and l_pq < l_csv:
+            metin = (f"Parquet sütun bazlı saklar; sorgu yalnız gereken sütunları okur ve veri diskte "
+                     f"{_g(kat, _d) or YOK} kat az yer kaplar. Linux diskinde 2 sütunlu sorgu Parquet'te "
+                     f"{_d(l_csv / l_pq)} kat hızlı. İlk ölçümde Parquet yavaş görünmüştü"
+                     + (f" (CSV {_s(q_csv)}, Parquet {_s(q_pq)})" if q_csv is not None and q_pq is not None else "")
+                     + "; sebep Windows diskinden (/mnt/c) okumaktı, orada her dosya erişimi yavaş ve dalgalı.")
+        elif pq_hizli:
             metin = (f"Parquet sütun bazlı saklar; sorgu yalnız gereken sütunları okur ve veri diskte "
                      f"{_g(kat, _d) or YOK} kat az yer kaplar. Spark ölçümümüzde 2 sütunlu sorgu da Parquet'te "
                      f"{_d(q_csv / q_pq)} kat hızlı çıktı.")
@@ -1809,11 +1847,13 @@ def adim_format(proje: Path, V: dict):
         ("Satır · sütun", f"{_n(temiz['satir'])} · {temiz['sutun']}" if temiz else None, "temiz veri"),
         ("CSV diskte", _g(csv_mb, _m, 0), "düz metin"),
         ("Parquet diskte", _g(pq_mb, _m, 0), f"{_g(kat, _d) or YOK} kat küçük"),
+        ("Spark: 2 sütunlu sorgu", f"{_d(l_csv, 2)} · {_d(l_pq, 2)} sn", "CSV · Parquet · Linux diski")
+        if l_csv and l_pq else
         ("Spark: 2 sütunlu sorgu", f"{_d(q_csv, 1)} · {_d(q_pq, 1)} sn" if q_csv and q_pq else None,
          "CSV · Parquet"),
         ("Canlı yarış (pyarrow)", f"{_d(yaris[0], 1)} · {_d(yaris[2], 1)} sn" if yaris else None,
          "CSV · Parquet" if yaris else ""),
-    ], "csv_vs_parquet.csv · data/parquet · canlı ölçüm", vurgu=2)
+    ], "csv_vs_parquet.csv · csv_vs_parquet_disk.csv · canlı ölçüm", vurgu=2)
 
 
 def adim_boyut(proje: Path, V: dict):
@@ -2073,7 +2113,11 @@ def adim_ozet(proje: Path, V: dict):
     _baslik("Özet: ham logdan ekibin kullandığı veriye")
     hiz = (f"Parquet diskte {_g(kat, _d) or YOK} kat az yer kaplıyor; açık şema inferSchema'nın fazladan "
            f"taramasını{' (' + _s(infer) + ')' if infer is not None else ''} kaldırıyor.")
-    if q_csv is not None and q_pq is not None:
+    l_csv, l_pq = _disk(V, "linux_diski", "CSV"), _disk(V, "linux_diski", "Parquet")
+    if l_csv and l_pq:
+        hiz += (f" Linux diskinde 2 sütunlu sorgu Parquet'te {_d(l_csv / l_pq)} kat hızlı." if l_pq < l_csv
+                else " Linux diskinde de sorgu hızında Parquet avantajı görülmedi.")
+    elif q_csv is not None and q_pq is not None:
         hiz += (" Spark'ta 2 sütunlu sorgu da Parquet'te hızlı." if q_pq < q_csv
                 else " Sorgu hızında Parquet avantajı ölçümümüzde görülmedi.")
     _serit(("HIZ İÇİN", hiz),

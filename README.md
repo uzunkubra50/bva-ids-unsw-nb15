@@ -51,7 +51,7 @@ Değerler `notebooks/01_veri_hazirlama.ipynb` çalıştırılarak üretildi; kay
 | Temizlik | **480.633** birebir tekrar silindi, **6.426.676** boş hücre dolduruldu, **9** hatalı tip düzeltildi; `NaN`/`Infinity` ve etiket tutarsızlığı 0 | `kalite_once_sonra.csv` |
 | Temiz veri | **2.059.414** satır (ham verinin %81,1'i) | `kalite_once_sonra.csv` |
 | Sınıf dağılımı | %95,16 Normal, **%4,84 saldırı**; en büyük saldırı türü Exploits (27.599), en küçük Worms (171); saldırıların %75'i Exploits, Generic ve Fuzzers'ta | `sinif_dagilimi.csv` |
-| CSV vs. Parquet (Spark, yerel) | Disk 486,75 MB → **202,92 MB** (2,4 kat küçük); `count` 27,3 sn → 24,8 sn; 2 sütunlu sorgu bu ölçümde Parquet'te daha yavaş çıktı (9,8 sn → 18,2 sn) | `csv_vs_parquet.csv` |
+| CSV vs. Parquet (Spark, yerel) | Disk 486,75 MB → **202,92 MB** (2,4 kat küçük). Linux diskinde 2 sütunlu sorgu 0,64 sn → **0,34 sn** (1,9 kat), `count` 2,1 kat, tam tarama 1,07 kat hızlı. İlk ölçüm WSL2'de Windows diskinden (`/mnt/c`) okunduğu için yavaş ve dalgalıydı (2 sütunlu sorgu 9,8 sn → 18,2 sn); tekrar ve açıklama notebook Bölüm 9.1'de | `csv_vs_parquet.csv`, `csv_vs_parquet_disk.csv` |
 | Deney setleri | 100k (11,8 MB) · 1M (106,2 MB) · 5M sentetik (2.059.414 gerçek + 2.940.586 sentetik satır, `is_synthetic=1`, 616,7 MB); saldırı oranı üçünde de ≈ %4,8 | `veri_boyutlari.csv` |
 | Özellikler | **+12 sütun** (11 özellik + 1 `kaynak_dosya` takip sütunu), 49 → 61; 1 dakikalık pencerede IP başına bağlantı, farklı port ve farklı hedef sayısı; özellikli Parquet 213,6 MB | `ozellik_tablosu.csv`, `kubra_olcumler.csv` |
 | Sınav soruları | 3 adet 5 şıklı soru | `docs/sinav_sorulari_kubra.md` |
