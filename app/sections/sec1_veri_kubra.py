@@ -217,7 +217,9 @@ CSS = """
 .k-tbl td { padding:6px 12px; border-bottom:1px solid #F3F4F6; color:#111827; }
 .k-tbl td.num { text-align:right; font-variant-numeric: tabular-nums; white-space:nowrap; }
 .k-tbl td.g { color:#2E6F40; font-weight:800; } .k-tbl td.b { font-weight:800; }
-.k-tbl td.how { color:#4B5563; font-size:18px; }
+.k-tbl td.how { color:#374151; font-size:18px; line-height:1.35; }
+.k-tbl.kal td:first-child { width:33%; }
+.k-tbl td .alt { display:block; font-size:15px; color:#6B7280; line-height:1.3; }
 
 /* CSV satir / Parquet sutun cizimi */
 @property --k-n { syntax:"<integer>"; initial-value:0; inherits:false; }
@@ -1515,18 +1517,24 @@ def adim_temizlik(proje: Path, V: dict):
                 if once and sonra is not None:
                     _oynat_md("huni", _huni(once, sonra, tekrar, bos, hatali))
                 satirlar = [
-                    ("Satır sayısı", "satir", f"−{_n(once - sonra)} satır"),
-                    ("Birebir tekrar eden satır", "tekrar_eden_satir", "tek kopya bırakıldı"),
-                    ("Boş (eksik) hücre", "eksik_hucre", "port → -1 · sayı → 0 · metin → “-”"),
-                    ("Tipe uymayan değer", "hatali_tip", "<code>try_cast</code> ile bulundu"),
-                    ("NaN / Infinity", "nan_inf", "kontrol edildi"),
-                    ("label ↔ attack_cat çelişkisi", "etiket_tutarsiz", "kontrol edildi"),
+                    ("Toplam satır", "4 ham dosya birlikte", "satir",
+                     f"Tekrarlar silindi: {_n(once - sonra)} satır azaldı"),
+                    ("Birebir aynı satır", "49 alanın hepsi aynı", "tekrar_eden_satir",
+                     "Tek kopyası bırakıldı"),
+                    ("Boş hücre", "HTTP / FTP alanları ve saldırı adı", "eksik_hucre",
+                     "Satır silinmeden dolduruldu: port → -1 · sayı → 0 · saldırı adı → Normal"),
+                    ("Tipine uymayan değer", "port alanında sayı olmayan yazı", "hatali_tip",
+                     "<code>try_cast</code> ile bulundu, -1 yapıldı"),
+                    ("NaN / sonsuz sayı", "ondalıklı sütunlarda", "nan_inf",
+                     "Arandı, hiç yok"),
+                    ("Etiket çelişkisi", "label = 0 ama saldırı adı var, ya da tersi", "etiket_tutarsiz",
+                     "Arandı, hiç yok"),
                 ]
                 govde = "".join(
-                    f'<tr><td>{ad}</td><td class="num b">{_n(kal.loc[k, "once"])}</td>'
+                    f'<tr><td>{ad}<span class="alt">{alt}</span></td><td class="num b">{_n(kal.loc[k, "once"])}</td>'
                     f'<td class="num g">{_n(kal.loc[k, "sonra"])}</td><td class="how">{ne}</td></tr>'
-                    for ad, k, ne in satirlar if k in kal.index)
-                st.markdown('<table class="k-tbl"><tr><th>Kontrol</th><th style="text-align:right">Önce</th>'
+                    for ad, alt, k, ne in satirlar if k in kal.index)
+                st.markdown('<table class="k-tbl kal"><tr><th>Kontrol</th><th style="text-align:right">Önce</th>'
                             '<th style="text-align:right">Sonra</th><th>Ne yapıldı</th></tr>' + govde + '</table>',
                             unsafe_allow_html=True)
         with t2:
