@@ -111,17 +111,26 @@ def _ip_dakika(path: str):
 
 
 def _bar_xoffset(veri, x, y, renk_alan, renkler, log=False, sira=None, h=340, ytitle=None):
-    y_enc = alt.Y(f"{y}:Q", title=ytitle or y,
-                  scale=alt.Scale(type="log") if log else alt.Undefined,
-                  axis=alt.Axis(labelFontSize=12, titleFontSize=13))
-    return alt.Chart(veri).mark_bar(cornerRadiusTopLeft=3, cornerRadiusTopRight=3).encode(
+    veri = veri[veri[y] > 0].copy() if log else veri
+    if log:
+        # Log olcekte cubuk 0'dan baslayamaz (log 0 tanimsiz): tabani 1'e sabitle, yoksa hic cizilmez
+        veri["taban"] = 1
+        y_enc = alt.Y(f"{y}:Q", title=(ytitle or y) + " (log)",
+                      scale=alt.Scale(type="log", domain=[1, float(veri[y].max()) * 2]),
+                      axis=alt.Axis(labelFontSize=12, titleFontSize=13, format="~s"))
+    else:
+        y_enc = alt.Y(f"{y}:Q", title=ytitle or y, axis=alt.Axis(labelFontSize=12, titleFontSize=13))
+    enc = dict(
         x=alt.X(f"{x}:N", sort=sira, title=None, axis=alt.Axis(labelAngle=-30, labelFontSize=13, labelOverlap=False)),
         xOffset=alt.XOffset(f"{renk_alan}:N"),
         y=y_enc,
         color=alt.Color(f"{renk_alan}:N", scale=alt.Scale(domain=list(renkler), range=list(renkler.values())),
                         legend=alt.Legend(title=None, orient="top", labelFontSize=13)),
         tooltip=[x, renk_alan, alt.Tooltip(f"{y}:Q", format=",")],
-    ).properties(height=h)
+    )
+    if log:
+        enc["y2"] = alt.Y2("taban:Q")
+    return alt.Chart(veri).mark_bar(cornerRadiusTopLeft=3, cornerRadiusTopRight=3).encode(**enc).properties(height=h)
 
 
 # ---------------------------------------------------------------- adimlar
@@ -294,7 +303,9 @@ def adim_nasil(res: Path):
     tam = p[p["saldiri_%"] == 100]
     c = st.columns(4)
     with c[0]: _kart("Farklı protokol", str(len(p)), "veride görülen")
-    with c[1]: _kart("Tamamı saldırı olan", str(len(tam)), "unas, sctp, gre, rsvp…", "r")
+    esit = int((tam.baglanti == tam.baglanti.mode().iloc[0]).sum()) if len(tam) else 0
+    with c[1]: _kart("Tamamı saldırı olan", str(len(tam)),
+                     f"{esit} tanesinde tam {int(tam.baglanti.mode().iloc[0])}'şar bağlantı" if len(tam) else "", "r")
     dos = b[b.attack_cat == "DoS"].iloc[0]
     nrm = b[b.attack_cat == "Normal"].iloc[0]
     with c[2]: _kart("DoS ort. gönderilen", f"{dos.ort_sbytes / 1000:.0f} bin bayt", "hedefe yük", "r")
@@ -307,13 +318,18 @@ def adim_nasil(res: Path):
         u = u[u["bağlantı"] > 0]
         st.altair_chart(_bar_xoffset(u, "proto", "bağlantı", "tür", {"normal": YESIL, "saldiri": KIRMIZI},
                                      log=True, sira=list(p.head(8).proto), h=320), use_container_width=True)
+        st.caption("tcp: güvenilir bağlantı (web, e-posta) · udp: hızlı, onaysız (DNS) · arp: yerel adres bulma · "
+                   "ospf: yönlendirici yol bilgisi · icmp: ping · unas: atanmamış protokol numarası · "
+                   "sctp: telekom sinyalleşmesi · any: belirli bir uygulamaya ait olmayan numara")
     with c2:
         st.markdown("**Saldırı türüne göre ortalama bayt (log ölçek)**")
         u = b.melt(id_vars="attack_cat", value_vars=["ort_sbytes", "ort_dbytes"], var_name="yön", value_name="bayt")
         u["yön"] = u["yön"].map({"ort_sbytes": "gönderilen", "ort_dbytes": "alınan"})
         st.altair_chart(_bar_xoffset(u, "attack_cat", "bayt", "yön", {"gönderilen": KIRMIZI, "alınan": MAVI},
                                      log=True, sira=list(b.attack_cat), h=320), use_container_width=True)
-    st.markdown('<div class="f-win">Basit kural bile işe yarar: TCP / UDP / ARP / OSPF dışında protokol görürsen alarm ver</div>',
+    tcpudp = f"{100 * p[p.proto.isin(['tcp', 'udp'])].baglanti.sum() / p.baglanti.sum():.1f}".replace(".", ",")
+    st.markdown(f'<div class="f-win">TCP + UDP trafiğin %{tcpudp}\'i. Aynı sayıda bağlantıyla sırayla denenen nadir protokoller '
+                'protokol taramasının izi: TCP / UDP / ARP / OSPF dışında protokol görürsen alarm ver</div>',
                 unsafe_allow_html=True)
     _spark_kodu("""
 protokol   = df.groupBy("proto").agg(F.count("*").alias("baglanti"), F.sum("label").alias("saldiri"))
@@ -351,6 +367,9 @@ def adim_port(res: Path, proje: Path):
             ilk = hp[hp.sira == 1].copy()
             ilk["servis"] = ilk.dsport.map(ad).fillna("-")
             st.dataframe(ilk[["attack_cat", "dsport", "servis", "tur_payi_%"]], hide_index=True, use_container_width=True, height=300)
+            st.caption("Port = sunucudaki servisin kapı numarası. 53 DNS · 80 web · 25 e-posta · 111 RPC (çalışan servisleri söyler) · "
+                       "179 BGP · 445 SMB dosya paylaşımı · 0 = port kavramı olmayan protokoller (unas, ospf, sctp…), "
+                       "yani protokol taramasının izi. Shellcode her denemede rastgele bir port seçiyor.")
     st.markdown("#### Canlı: eşik kuralını dene")
     yol = proje / "data" / "parquet" / "unsw_nb15_features"
     esik = st.slider("Alarm eşiği (bir IP 1 dakikada kaç farklı porta dokunursa?)", 20, 200, 105, 5, key="f_esik")
