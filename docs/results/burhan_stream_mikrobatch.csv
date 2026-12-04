@@ -1,0 +1,6 @@
+shuffle_partition,dosya_per_batch,batch_sayisi,kayit_per_batch,medyan_batch_ms,max_batch_ms,toplam_sn,throughput_kayit_sn
+200,5,10,100000,4357,6578,50.49,19806
+16,1,50,20000,668,1296,35.16,28442
+16,5,10,100000,689,966,7.39,135396
+16,10,5,200000,733,887,4.23,236484
+16,25,2,500000,798,1220,2.69,372180
