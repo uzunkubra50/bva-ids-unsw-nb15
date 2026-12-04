@@ -1,6 +1,6 @@
 """Bolum 2: Spark Analizi — Fetih Cakmak (233311050).
 
-Sunum modu: 9 adim, her adimda tek mesaj + buyuk sayilar + Spark kodu + canli deneme.
+Sunum modu: 5 adim, her adimda tek mesaj + buyuk sayilar + Spark kodu + canli deneme.
 Sayilar notebooks/02_spark_analiz.ipynb ciktilarindan (docs/results/fetih_*.csv) okunur.
 Canli denemeler hiz icin pyarrow/pandas ile ayni hesabi yapar; asil hesap defterde Spark ile.
 Konusma notlari bilerek ekranda yok (calisma kagidinda).
@@ -40,9 +40,28 @@ CSS = """
 .f-node.hot { border-color:#B42318; background:#FEF2F2; }
 .f-node.done { border-color:#2E6F40; background:#F0FDF4; }
 .f-arr { color:#9CA3AF; font-weight:700; align-self:center; }
-.f-q { display:inline-block; padding:4px 12px; border-radius:999px; font-weight:700; font-size:.9rem; background:#EEF2FF; color:#1F4E79; margin:0 6px 6px 0; }
-.f-win { background:#F0FDF4; border:2px solid #2E6F40; border-radius:14px; padding:14px 18px; font-size:1.2rem; font-weight:800; color:#14532D; }
-.f-warn { background:#FFF7ED; border:2px solid #DD8452; border-radius:14px; padding:14px 18px; font-size:1.1rem; font-weight:700; color:#7C2D12; }
+.f-ders { display:flex; gap:14px; align-items:flex-start; background:#FFFFFF; border:1px solid #E5E7EB; border-radius:14px;
+          padding:14px 18px; margin:.6rem 0 .4rem 0; font-size:1.02rem; line-height:1.5; color:#111827; }
+.f-etiket { flex:none; font-size:.78rem; font-weight:700; padding:3px 10px; border-radius:999px; margin-top:2px; }
+.f-ders.ok .f-etiket { background:#E8F5E9; color:#1B5E20; }
+.f-ders.warn .f-etiket { background:#FEF3C7; color:#92400E; }
+.f-ders b { font-weight:700; }
+.f-kutu { background:#FFFFFF; border:1px solid #E5E7EB; border-radius:14px; padding:14px 16px; margin:.4rem 0; }
+.f-kutu-bas { font-size:.86rem; font-weight:700; color:#4B5563; margin-bottom:10px; }
+.f-sozluk { display:grid; grid-template-columns:repeat(auto-fill, minmax(230px, 1fr)); gap:10px 18px; }
+.f-terim { display:flex; gap:10px; align-items:baseline; font-size:.88rem; color:#374151; line-height:1.4; }
+.f-terim code, .f-port { flex:none; font-family:ui-monospace,Consolas,monospace; font-size:.82rem; font-weight:600;
+          background:#F3F4F6; color:#111827; padding:2px 8px; border-radius:6px; min-width:52px; text-align:center; }
+.f-satir { display:grid; grid-template-columns:minmax(0,1.25fr) 72px minmax(0,1.2fr) minmax(0,1.3fr); gap:12px;
+          align-items:center; padding:9px 0; border-top:1px solid #F1F5F9; font-size:.92rem; }
+.f-satir.bas { border-top:0; padding-top:0; font-size:.8rem; font-weight:600; color:#6B7280; }
+.f-satir .tur { font-weight:700; color:#111827; }
+.f-satir .srv { color:#374151; }
+.f-pay { display:flex; align-items:center; gap:8px; }
+.f-pay .iz { flex:1; height:8px; background:#F3F4F6; border-radius:99px; overflow:hidden; }
+.f-pay .iz i { display:block; height:100%; background:#B42318; border-radius:99px; }
+.f-pay span { font-size:.85rem; font-weight:600; color:#111827; min-width:44px; text-align:right; white-space:nowrap; }
+.f-port.yok { background:#FEF2F2; color:#B42318; }
 </style>
 """
 
@@ -73,6 +92,43 @@ def _yok(ne):
 
 def _tr(n):
     return f"{int(n):,}".replace(",", ".")
+
+
+def _ders(metin, tip="ok"):
+    """Adimin tek cumlelik dersi; tip='warn' yanilgi uyarisi icin."""
+    etiket = "Ders" if tip == "ok" else "Dikkat"
+    st.markdown(f'<div class="f-ders {tip}"><span class="f-etiket">{etiket}</span><div>{metin}</div></div>',
+                unsafe_allow_html=True)
+
+
+def _sozluk(baslik, ogeler):
+    """Kisa terim sozlugu: [(terim, anlam), ...]"""
+    hucre = "".join(f'<div class="f-terim"><code>{t}</code><span>{a}</span></div>' for t, a in ogeler)
+    st.markdown(f'<div class="f-kutu"><div class="f-kutu-bas">{baslik}</div><div class="f-sozluk">{hucre}</div></div>',
+                unsafe_allow_html=True)
+
+
+SERVIS = {0: "port yok · nadir protokol", 25: "SMTP · e-posta", 53: "DNS · adres sorma", 80: "HTTP · web",
+          111: "RPC · servis listesi", 179: "BGP · yönlendirme", 445: "SMB · dosya paylaşımı", 520: "RIP · yönlendirme"}
+
+
+def _hedef_portlar(hp):
+    """Her saldiri turunun en cok hedefledigi port: kaydirmasiz satirlar + pay cubugu."""
+    ilk = hp[hp.sira == 1].sort_values("tur_payi_%", ascending=False)
+    satirlar = ['<div class="f-satir bas"><span>Saldırı türü</span><span>Port</span><span>Servis</span><span>Türdeki payı</span></div>']
+    for _, r in ilk.iterrows():
+        pay = float(r["tur_payi_%"])
+        if r.attack_cat == "Shellcode":
+            port, servis, cubuk = '<span class="f-port yok">rastgele</span>', "her denemede farklı port", 0
+            pay_metin = "dağınık"
+        else:
+            sinif = "f-port yok" if r.dsport == 0 else "f-port"
+            port, servis, cubuk = f'<span class="{sinif}">{int(r.dsport)}</span>', SERVIS.get(int(r.dsport), "—"), pay
+            pay_metin = f"%{pay:.0f}"
+        satirlar.append(f'<div class="f-satir"><span class="tur">{r.attack_cat}</span>{port}<span class="srv">{servis}</span>'
+                        f'<span class="f-pay"><span class="iz"><i style="width:{cubuk:.0f}%"></i></span><span>{pay_metin}</span></span></div>')
+    st.markdown(f'<div class="f-kutu"><div class="f-kutu-bas">Her saldırı türünün en çok hedeflediği port '
+                f'(Window + row_number)</div>{"".join(satirlar)}</div>', unsafe_allow_html=True)
 
 
 def _spark_kodu(kod):
@@ -160,7 +216,7 @@ def adim_gorev(res: Path):
         '<div class="f-node"><b>Ali</b>ayırt edici işaretler</div><div class="f-arr">·</div>'
         '<div class="f-node"><b>Burhan</b>5 dk pencere → streaming</div>'
         '</div>', unsafe_allow_html=True)
-    st.markdown("Her analizde kalıp aynı: **tek Spark sorgusu → grafik → tek cümle ders.**")
+    _ders("Her analizde kalıp aynı: <b>tek Spark sorgusu → grafik → tek cümle ders</b>.")
 
 
 def adim_spark(res: Path, proje: Path):
@@ -193,8 +249,8 @@ def adim_spark(res: Path, proje: Path):
         okunan = next((s for s in satirlar if "ReadSchema" in s), "")
         st.code(plan, language=None)
         if okunan:
-            st.markdown(f'<div class="f-win">ReadSchema: {okunan.split("ReadSchema:")[-1].strip()} → 61 sütundan yalnızca 2\'si okundu</div>',
-                        unsafe_allow_html=True)
+            _ders(f'Plandaki <b>ReadSchema</b> satırı: <code>{okunan.split("ReadSchema:")[-1].strip()}</code>. '
+                  "61 sütundan yalnızca 2'si okundu (column pruning).")
     else:
         _yok("explain() çıktısı")
     _spark_kodu("""
@@ -229,8 +285,7 @@ def adim_kim(res: Path, proje: Path):
         tooltip=["srcip", alt.Tooltip("baglanti:Q", format=","), "saldiri_%"],
     ).properties(height=380)
     st.altair_chart(g, use_container_width=True)
-    st.markdown('<div class="f-win">Hacim ≠ tehdit: saldırganlar hacim sıralamasında görünmüyor, tespit orana ve davranışa bakmalı</div>',
-                unsafe_allow_html=True)
+    _ders("<b>Hacim ≠ tehdit.</b> Saldırganlar hacim sıralamasında görünmüyor; tespit orana ve davranışa bakmalı.")
     st.write("")
     st.markdown("#### Canlı: hesabı şimdi yap")
     yol = proje / "data" / "parquet" / "unsw_nb15_features"
@@ -244,7 +299,8 @@ def adim_kim(res: Path, proje: Path):
         o["saldiri_orani"] = (100 * o["saldiri_orani"]).round(1)
         o = o.sort_values("baglanti" if sirala.startswith("bağ") else "saldiri_orani", ascending=False).head(10)
         st.caption(f"{_tr(len(d))} satır · {len(o)} sonuç · {time.perf_counter() - t0:.2f} sn")
-        st.dataframe(o, hide_index=True, use_container_width=True)
+        st.dataframe(o.rename(columns={"srcip": "Kaynak IP", "baglanti": "Bağlantı", "saldiri_orani": "Saldırı oranı (%)"}),
+                     hide_index=True, use_container_width=True)
     _spark_kodu("""
 ip_ozet = (df.groupBy("srcip")
              .agg(F.count("*").alias("baglanti"),
@@ -284,8 +340,7 @@ def adim_zaman(res: Path, proje: Path):
                         legend=alt.Legend(title=None, orient="top", labelFontSize=13)),
         tooltip=["saat", "tür", alt.Tooltip("bağlantı:Q", format=",")],
     ).properties(height=320), use_container_width=True)
-    st.markdown('<div class="f-warn">Örnekleme yanlılığı: "saldırılar sabah olur" demek yanlış. Önce verinin hangi zamanı kapsadığına bakılmalı.</div>',
-                unsafe_allow_html=True)
+    _ders("<b>Örnekleme yanlılığı.</b> \"Saldırılar sabah olur\" demek yanlış; önce verinin hangi zamanı kapsadığına bakılmalı.", "warn")
     _spark_kodu("""
 saatlik = df.groupBy("saat").agg(F.count("*").alias("toplam"), F.sum("label").alias("saldiri"))
 oturum  = df.groupBy(F.to_date("stime_ts").alias("gun")).agg(
@@ -318,19 +373,25 @@ def adim_nasil(res: Path):
         u = u[u["bağlantı"] > 0]
         st.altair_chart(_bar_xoffset(u, "proto", "bağlantı", "tür", {"normal": YESIL, "saldiri": KIRMIZI},
                                      log=True, sira=list(p.head(8).proto), h=320), use_container_width=True)
-        st.caption("tcp: güvenilir bağlantı (web, e-posta) · udp: hızlı, onaysız (DNS) · arp: yerel adres bulma · "
-                   "ospf: yönlendirici yol bilgisi · icmp: ping · unas: atanmamış protokol numarası · "
-                   "sctp: telekom sinyalleşmesi · any: belirli bir uygulamaya ait olmayan numara")
     with c2:
         st.markdown("**Saldırı türüne göre ortalama bayt (log ölçek)**")
         u = b.melt(id_vars="attack_cat", value_vars=["ort_sbytes", "ort_dbytes"], var_name="yön", value_name="bayt")
         u["yön"] = u["yön"].map({"ort_sbytes": "gönderilen", "ort_dbytes": "alınan"})
         st.altair_chart(_bar_xoffset(u, "attack_cat", "bayt", "yön", {"gönderilen": KIRMIZI, "alınan": MAVI},
                                      log=True, sira=list(b.attack_cat), h=320), use_container_width=True)
+    _sozluk("Protokoller: bilgisayarların veri alışverişinde uyduğu kurallar", [
+        ("tcp", "güvenilir bağlantı · web, e-posta, SSH"),
+        ("udp", "hızlı, onaysız gönderim · DNS"),
+        ("arp", "yerel ağda donanım adresi bulma"),
+        ("ospf", "yönlendiriciler arası yol bilgisi"),
+        ("icmp", "ping ve hata mesajları"),
+        ("unas", "atanmamış protokol numarası"),
+        ("sctp", "telekom sinyalleşmesi, ofiste nadir"),
+        ("any", "belirli bir uygulamaya ait değil"),
+    ])
     tcpudp = f"{100 * p[p.proto.isin(['tcp', 'udp'])].baglanti.sum() / p.baglanti.sum():.1f}".replace(".", ",")
-    st.markdown(f'<div class="f-win">TCP + UDP trafiğin %{tcpudp}\'i. Aynı sayıda bağlantıyla sırayla denenen nadir protokoller '
-                'protokol taramasının izi: TCP / UDP / ARP / OSPF dışında protokol görürsen alarm ver</div>',
-                unsafe_allow_html=True)
+    _ders(f"TCP + UDP trafiğin <b>%{tcpudp}</b>'i. Aynı sayıda bağlantıyla sırayla denenen nadir protokoller "
+          "<b>protokol taramasının izi</b>: TCP / UDP / ARP / OSPF dışında protokol görürsen alarm ver.")
     _spark_kodu("""
 protokol   = df.groupBy("proto").agg(F.count("*").alias("baglanti"), F.sum("label").alias("saldiri"))
 bayt_paket = df.groupBy("attack_cat").agg(*[F.avg(c) for c in ["sbytes", "dbytes", "spkts", "dpkts", "dur"]])
@@ -353,23 +414,25 @@ def adim_port(res: Path, proje: Path):
     with c[2]: _kart("En büyük · normal", f"{int(nm.en_buyuk)}", "hiç aşılmıyor", "g")
     with c[3]: _kart("En büyük · saldırgan", f"{int(sl.en_buyuk)}", f"{t.iloc[0].srcip} · {t.iloc[0].dakika[5:]}" if t is not None else "", "r")
     st.write("")
-    c1, c2 = st.columns([1.3, 1])
+    c1, c2 = st.columns([1, 1.15])
     with c1:
         u = d.melt(id_vars="grup", value_vars=["ortalama", "medyan", "p99", "en_buyuk"], var_name="ölçü", value_name="port")
         u["grup"] = u["grup"].map({"normal dakika": "normal", "saldiri iceren dakika": "saldırgan"})
+        u["ölçü"] = u["ölçü"].map({"ortalama": "ortalama", "medyan": "medyan", "p99": "%99 dilim", "en_buyuk": "en büyük"})
         st.altair_chart(_bar_xoffset(u, "ölçü", "port", "grup", {"normal": YESIL, "saldırgan": KIRMIZI},
-                                     sira=["ortalama", "medyan", "p99", "en_buyuk"], h=300, ytitle="farklı port / dk"),
+                                     sira=["ortalama", "medyan", "%99 dilim", "en büyük"], h=330, ytitle="farklı port / dk"),
                         use_container_width=True)
     with c2:
-        st.markdown("**Her saldırı türünün hedefi** (`Window` + `row_number`, ilk 3)")
         if hp is not None:
-            ad = {0: "port yok/ICMP", 25: "SMTP", 53: "DNS", 80: "HTTP", 111: "RPC", 179: "BGP", 445: "SMB", 520: "RIP"}
-            ilk = hp[hp.sira == 1].copy()
-            ilk["servis"] = ilk.dsport.map(ad).fillna("-")
-            st.dataframe(ilk[["attack_cat", "dsport", "servis", "tur_payi_%"]], hide_index=True, use_container_width=True, height=300)
-            st.caption("Port = sunucudaki servisin kapı numarası. 53 DNS · 80 web · 25 e-posta · 111 RPC (çalışan servisleri söyler) · "
-                       "179 BGP · 445 SMB dosya paylaşımı · 0 = port kavramı olmayan protokoller (unas, ospf, sctp…), "
-                       "yani protokol taramasının izi. Shellcode her denemede rastgele bir port seçiyor.")
+            _hedef_portlar(hp)
+    _sozluk("Port: sunucudaki servisin kapı numarası (IP binayı, port daireyi gösterir)", [
+        ("53", "DNS · normal trafikte en yoğun port"),
+        ("80", "web · ikinci en yoğun port"),
+        ("111", "RPC · sunucuda hangi servisler çalışıyor"),
+        ("0", "port yok: unas, ospf, sctp gibi protokoller, yani protokol taraması"),
+    ])
+    _ders("<b>Ortalama gizler, tepe ele verir.</b> Saldırgan çoğu zaman sessiz; tarama anında dakikada yüzlerce porta dokunuyor. "
+          "Saldırının en çok vurduğu 53 ve 80, normal trafiğin de en yoğun portları.")
     st.markdown("#### Canlı: eşik kuralını dene")
     yol = proje / "data" / "parquet" / "unsw_nb15_features"
     esik = st.slider("Alarm eşiği (bir IP 1 dakikada kaç farklı porta dokunursa?)", 20, 200, 105, 5, key="f_esik")
@@ -425,9 +488,12 @@ def adim_dos(res: Path, proje: Path):
     ).properties(height=330), use_container_width=True)
     if pt is not None:
         with st.expander("Patlama anları (DoS > 150 / 5 dk)"):
-            st.dataframe(pt, hide_index=True, use_container_width=True)
-    st.markdown('<div class="f-win">Aynı pencere hesabı Burhan\'ın streaming sisteminde canlı çalışırsa patlama anında alarm üretir</div>',
-                unsafe_allow_html=True)
+            t = pt.copy()
+            t["pencere_baslangic"] = pd.to_datetime(t["pencere_baslangic"]).dt.strftime("%H:%M")
+            st.dataframe(t.rename(columns={"pencere_baslangic": "Saat (UTC)", "onceki_patlamadan_dk": "Öncekinden sonra (dk)"}),
+                         hide_index=True, use_container_width=True)
+    _ders("<b>Saldırılar patlamalar hâlinde gelir.</b> Aynı pencere hesabı Burhan'ın streaming sisteminde canlı çalışırsa "
+          "patlama anında alarm üretir.")
     _spark_kodu("""
 (df.filter(F.col("attack_cat").isin("DoS", "Exploits", "Generic")
            & (F.to_date("stime_ts") == "2015-02-18"))
@@ -456,8 +522,8 @@ def adim_olcek(res: Path, proje: Path):
         color=alt.Color("sorgu:N", legend=alt.Legend(title=None, orient="top", labelFontSize=13)),
         tooltip=["set", "sorgu", "medyan_sn"],
     ).properties(height=320), use_container_width=True)
-    st.markdown('<div class="f-win">Küçük veride sürenin çoğu sabit maliyet (plan, görev dağıtma, dosya açma). Spark\'ın gücü veri büyüdükçe çıkıyor.</div>',
-                unsafe_allow_html=True)
+    _ders("<b>Sabit maliyet.</b> Küçük veride sürenin çoğu plan kurma, görev dağıtma ve dosya açma; "
+          "Spark'ın gücü veri büyüdükçe çıkıyor.")
     st.markdown("#### Canlı: bir set seç, top 10 IP'yi şimdi hesapla")
     yollar = {"100k": "unsw_100k", "1M": "unsw_1m", "5M (sentetik)": "unsw_5m_SENTETIK"}
     secim = st.radio("Set", list(yollar), horizontal=True, label_visibility="collapsed", key="f_set")
@@ -468,7 +534,8 @@ def adim_olcek(res: Path, proje: Path):
         tbl = ds.dataset(str(yol), format="parquet").to_table(columns=["srcip"])
         sonuc = tbl.group_by("srcip").aggregate([("srcip", "count")]).sort_by([("srcip_count", "descending")]).slice(0, 10)
         st.caption(f"{_tr(tbl.num_rows)} satır · {time.perf_counter() - t0:.2f} sn (canlı deneme pyarrow ile; tablodaki süreler defterde Spark ile ölçüldü)")
-        st.dataframe(sonuc.to_pandas(), hide_index=True, use_container_width=True)
+        st.dataframe(sonuc.to_pandas().rename(columns={"srcip": "Kaynak IP", "srcip_count": "Bağlantı"}),
+                     hide_index=True, use_container_width=True)
 
 
 def adim_sonuc(res: Path):
@@ -487,8 +554,7 @@ def adim_sonuc(res: Path):
         '<div class="f-node hot"><b>2 · İlk alarm</b>gerçek zamanlı (Burhan)</div><div class="f-arr">➜</div>'
         '<div class="f-node"><b>3 · Model doğrular</b>daha yavaş, daha doğru (Ali)</div>'
         '</div>', unsafe_allow_html=True)
-    st.markdown('<div class="f-win">Cevabım: hızlı istatistiksel göstergeler ilk alarmı verir, makine öğrenmesi modeli arkadan doğrular.</div>',
-                unsafe_allow_html=True)
+    _ders("<b>Cevabım:</b> hızlı istatistiksel göstergeler ilk alarmı verir, makine öğrenmesi modeli arkadan doğrular.")
 
 
 # ---------------------------------------------------------------- giris
