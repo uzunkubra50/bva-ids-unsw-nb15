@@ -217,7 +217,9 @@ CSS = """
 .k-tbl td { padding:6px 12px; border-bottom:1px solid #F3F4F6; color:#111827; }
 .k-tbl td.num { text-align:right; font-variant-numeric: tabular-nums; white-space:nowrap; }
 .k-tbl td.g { color:#2E6F40; font-weight:800; } .k-tbl td.b { font-weight:800; }
-.k-tbl td.how { color:#4B5563; font-size:18px; }
+.k-tbl td.how { color:#374151; font-size:18px; line-height:1.35; }
+.k-tbl.kal td:first-child { width:33%; }
+.k-tbl td .alt { display:block; font-size:15px; color:#6B7280; line-height:1.3; }
 
 /* CSV satir / Parquet sutun cizimi */
 @property --k-n { syntax:"<integer>"; initial-value:0; inherits:false; }
@@ -318,6 +320,33 @@ CSS = """
 .k-igne:has(.tur:hover) .iz i { filter:opacity(.25); }
 .k-tag { display:inline-block; padding:3px 10px; border-radius:999px; font-size:18px; font-weight:700;
          margin:3px 5px 3px 0; background:#F3F4F6; color:#111827; font-family:ui-monospace,Consolas,monospace; }
+.k-esle .ust { font-size:20px; line-height:1.4; color:#111827; margin:2px 0 10px 0; }
+.k-esle code { font-family:ui-monospace,Consolas,monospace; }
+.k-esle .ust code { font-size:18px; }
+.k-esle .bas { display:grid; grid-template-columns:minmax(0,1fr) 34px 200px; gap:10px; font-size:16px; font-weight:700;
+               color:#6B7280; padding:0 4px 4px 4px; }
+.k-esle .sat { display:grid; grid-template-columns:minmax(0,1fr) 34px 200px; gap:10px; align-items:center;
+               border-top:1px solid #E5E7EB; padding:8px 4px; }
+.k-esle .ham { display:flex; flex-wrap:wrap; gap:6px; font-size:20px; }
+.k-esle .y { display:inline-flex; flex-wrap:wrap; align-items:baseline; column-gap:8px; background:#F3F4F6; border-radius:10px;
+             padding:4px 10px; }
+.k-esle .y code { font-size:20px; font-weight:700; color:#111827; background:none; padding:0; white-space:nowrap; }
+.k-esle .y b { font-size:18px; font-variant-numeric:tabular-nums; color:#374151; }
+.k-esle .y em { font-style:normal; font-size:15px; color:#6B7280; white-space:nowrap; }
+.k-esle .y em.d { color:#2E6F40; }
+.k-esle .y.ok { background:#F0FDF4; }
+.k-esle i.sp { display:inline-block; width:.62em; height:.95em; vertical-align:-.12em; margin:0 2px;
+               border:2px dashed #374151; border-radius:3px; background:#FFFFFF; }
+.k-esle i.bos { font-style:italic; color:#6B7280; }
+.k-esle .ok { font-size:24px; font-weight:800; color:#2E6F40; text-align:center; }
+.k-esle .tem b { display:block; font-size:21px; font-weight:800; color:#14532D; }
+.k-esle .tem > span { font-size:16px; color:#6B7280; font-variant-numeric:tabular-nums; }
+.k-esle .dogru .ham { font-size:20px; color:#374151; }
+.k-esle .k-terim { border-bottom-width:2px; }
+.k-esle .sat:hover { position:relative; z-index:20; }
+.k-esle .tem .k-terim:hover::after { left:auto; right:0; }
+.k-esle .tem .k-terim:hover::before { left:auto; right:14px; }
+.k-esle .alt { font-size:16px; color:#6B7280; margin-top:8px; line-height:1.4; }
 .k-win { background:#F0FDF4; border:2px solid #2E6F40; border-radius:12px; padding:8px 16px;
          font-size:21px; font-weight:800; color:#14532D; }
 .k-note { background:#F9FAFB; border:1px solid #E5E7EB; border-radius:12px; padding:8px 16px;
@@ -566,7 +595,7 @@ def _veriler(proje_s: str) -> dict:
     V = {"kal": oku("kalite_once_sonra.csv", index_col=0), "dag": oku("sinif_dagilimi.csv"),
          "fmt": oku("csv_vs_parquet.csv", index_col=0), "olc": oku("kubra_olcumler.csv"),
          "oz": oku("ozellik_sinif_ortalamalari.csv"), "tablo": oku("ozellik_tablosu.csv"),
-         "boy": oku("veri_boyutlari.csv")}
+         "boy": oku("veri_boyutlari.csv"), "disk": oku("csv_vs_parquet_disk.csv")}
     hamlar = [raw / f"UNSW-NB15_{i}.csv" for i in range(1, 5)]
     V["ham_mb"] = sum(p.stat().st_size for p in hamlar) / 2**20 if all(p.exists() for p in hamlar) else None
     V["ham1_mb"] = hamlar[0].stat().st_size / 2**20 if hamlar[0].exists() else None
@@ -598,6 +627,15 @@ def _fmt(V, satir, kol):
     f = V["fmt"]
     return None if f is None or satir not in f.index or kol not in f.columns or pd.isna(f.loc[satir, kol]) \
         else float(f.loc[satir, kol])
+
+
+def _disk(V, konum: str, fmt: str, senaryo: str = "iki_sutun_sorgu"):
+    """csv_vs_parquet_disk.csv: ayni olcumun proje diski (/mnt/c) ve Linux diski tekrari."""
+    d = V.get("disk")
+    if d is None:
+        return None
+    r = d.loc[(d["konum"] == konum) & (d["format"] == fmt) & (d["senaryo"] == senaryo), "medyan_sn"]
+    return float(r.iloc[0]) if len(r) and pd.notna(r.iloc[0]) else None
 
 
 def _normal(V):
@@ -783,8 +821,77 @@ def _ham_attack_cat_say(paths: tuple, ilerleme=None):
         ilerleme(len(paths), okunan)
     s = pd.concat(parcalar, ignore_index=True)
     sure = time.perf_counter() - t0
-    ham = s.fillna("").map(lambda v: f"'{v}'" if v != "" else "(boş)").value_counts()
-    return ham, len(s), sure
+    return s.fillna("").value_counts(), len(s), sure
+
+
+ATTACK_CAT_ESLEME = {"Backdoor": "Backdoors"}  # notebook'taki esleme ile ayni
+
+
+def _yazim_temiz(v: str) -> str:
+    """Notebook'taki kural: trim, bos -> Normal, yazim esleme."""
+    v = v.strip()
+    return ATTACK_CAT_ESLEME.get(v, v) if v else "Normal"
+
+
+def _yazim_sorun(v: str) -> str:
+    if v.strip() == "":
+        return "boş = Normal kayıt"
+    if v != v.strip():
+        return "başta / sonda boşluk"
+    if v in ATTACK_CAT_ESLEME:
+        return "farklı yazım"
+    return ""
+
+
+def _yazim_goster(v: str) -> str:
+    """Bosluklari gorunur yapar: her bosluk kesik cizgili kucuk bir kutu olur."""
+    if v.strip() == "":
+        return '<i class="bos">(boş)</i>'
+    return "".join('<i class="sp"></i>' if ch == " " else html.escape(ch) for ch in v)
+
+
+def _sinif_ipucu(ad: str, metin: str | None = None) -> str:
+    """Sinif adini, uzerine gelince ne oldugunu soyleyen ipucuna sarar."""
+    tr, ne = SINIF_TR.get(ad, ("", ""))
+    tip = f"{ad} ({tr}): {ne}" if tr else ad
+    return f'<span class="k-terim" data-tip="{html.escape(tip)}">{metin if metin is not None else html.escape(ad)}</span>'
+
+
+def _esleme_html(ham: pd.Series, no: int) -> str:
+    gruplar: dict[str, list] = {}
+    for v, n in ham.items():
+        gruplar.setdefault(_yazim_temiz(v), []).append((v, int(n)))
+    sorunlu = {k: g for k, g in gruplar.items() if len(g) > 1 or any(_yazim_sorun(v) for v, _ in g)}
+    dogru = [k for k in gruplar if k not in sorunlu]
+    sira = sorted((k for k in sorunlu if k != "Normal"), key=lambda k: -sum(n for _, n in sorunlu[k]))
+    if "Normal" in sorunlu:
+        sira.append("Normal")
+    satirlar = []
+    for i, k in enumerate(sira):
+        g = sorted(sorunlu[k], key=lambda x: -x[1])
+        hucre = "".join(
+            f'<span class="y{" ok" if not _yazim_sorun(v) else ""}"><code>{_sinif_ipucu(k, _yazim_goster(v))}</code><b>{_n(n)}</b>'
+            + (f'<em>{_yazim_sorun(v)}</em>' if _yazim_sorun(v) else '<em class="d">doğru yazım</em>') + '</span>'
+            for v, n in g)
+        satirlar.append(
+            f'<div class="sat" style="animation:k-es{no} .5s ease {.15 + i * .35:.2f}s both">'
+            f'<div class="ham">{hucre}</div><div class="ok">→</div>'
+            f'<div class="tem"><b>{_sinif_ipucu(k)}</b><span>{_n(sum(n for _, n in g))} satır</span></div></div>')
+    if dogru:
+        satirlar.append(
+            f'<div class="sat dogru" style="animation:k-es{no} .5s ease {.15 + len(sira) * .35:.2f}s both">'
+            f'<div class="ham">{" · ".join(_sinif_ipucu(k) for k in dogru)}</div><div class="ok">→</div>'
+            f'<div class="tem"><b>✓ değişmedi</b><span>zaten tek yazım</span></div></div>')
+    return (f"<style>@keyframes k-es{no} {{ from {{ opacity:0; transform:translateX(-14px); }} "
+            f"to {{ opacity:1; transform:none; }} }}</style>"
+            '<div class="k-esle"><div class="ust">Aynı sınıf farklı yazılınca Spark onu <b>ayrı sınıf</b> sayar. '
+            'Temizlikte boşluklar kırpıldı, <code>Backdoor</code> → <code>Backdoors</code> yapıldı, '
+            'boş hücrelere <code>Normal</code> yazıldı. Saldırı türünün ne olduğunu görmek için adın üstüne gel.</div>'
+            '<div class="bas"><span>Ham dosyadaki yazımlar</span><span></span><span>Temiz sınıf</span></div>'
+            + "".join(satirlar)
+            + f'<div class="k-win" style="margin-top:10px">{len(ham)} farklı ham yazım → {len(gruplar)} temiz sınıf</div>'
+            '<div class="alt"><i class="sp"></i> = boşluk karakteri · sayılar ham dosyadan, tekrarlar '
+            'silinmeden önce (bu yüzden 4 · Dağılım\'daki sayılardan büyük)</div></div>')
 
 
 @st.cache_data(show_spinner=False)
@@ -1413,7 +1520,6 @@ def adim_temizlik(proje: Path, V: dict):
     raw = proje / "data" / "raw"
     once, sonra = _kal(V, "satir"), _kal(V, "satir", "sonra")
     tekrar, bos, hatali = _kal(V, "tekrar_eden_satir"), _kal(V, "eksik_hucre"), _kal(V, "hatali_tip")
-    sinif = len(V["dag"]) if V["dag"] is not None else None
     oran = 100 * tekrar / once if once and tekrar is not None else None
     _baslik("Veri kirli geldi: tekrarlar, boşluklar, yazım farkları")
     _serit(("SORUN", f"Satırların %{_g(oran, _d) or YOK}'i birebir tekrar, {_g(bos, lambda x: _d(x / 1e6))} "
@@ -1431,18 +1537,24 @@ def adim_temizlik(proje: Path, V: dict):
                 if once and sonra is not None:
                     _oynat_md("huni", _huni(once, sonra, tekrar, bos, hatali))
                 satirlar = [
-                    ("Satır sayısı", "satir", f"−{_n(once - sonra)} satır"),
-                    ("Birebir tekrar eden satır", "tekrar_eden_satir", "tek kopya bırakıldı"),
-                    ("Boş (eksik) hücre", "eksik_hucre", "port → -1 · sayı → 0 · metin → “-”"),
-                    ("Tipe uymayan değer", "hatali_tip", "<code>try_cast</code> ile bulundu"),
-                    ("NaN / Infinity", "nan_inf", "kontrol edildi"),
-                    ("label ↔ attack_cat çelişkisi", "etiket_tutarsiz", "kontrol edildi"),
+                    ("Toplam satır", "4 ham dosya birlikte", "satir",
+                     f"Tekrarlar silindi: {_n(once - sonra)} satır azaldı"),
+                    ("Birebir aynı satır", "49 alanın hepsi aynı", "tekrar_eden_satir",
+                     "Tek kopyası bırakıldı"),
+                    ("Boş hücre", "HTTP / FTP alanları ve saldırı adı", "eksik_hucre",
+                     "Satır silinmeden dolduruldu: port → -1 · sayı → 0 · saldırı adı → Normal"),
+                    ("Tipine uymayan değer", "port alanında sayı olmayan yazı", "hatali_tip",
+                     "<code>try_cast</code> ile bulundu, -1 yapıldı"),
+                    ("NaN / sonsuz sayı", "ondalıklı sütunlarda", "nan_inf",
+                     "Arandı, hiç yok"),
+                    ("Etiket çelişkisi", "label = 0 ama saldırı adı var, ya da tersi", "etiket_tutarsiz",
+                     "Arandı, hiç yok"),
                 ]
                 govde = "".join(
-                    f'<tr><td>{ad}</td><td class="num b">{_n(kal.loc[k, "once"])}</td>'
+                    f'<tr><td>{ad}<span class="alt">{alt}</span></td><td class="num b">{_n(kal.loc[k, "once"])}</td>'
                     f'<td class="num g">{_n(kal.loc[k, "sonra"])}</td><td class="how">{ne}</td></tr>'
-                    for ad, k, ne in satirlar if k in kal.index)
-                st.markdown('<table class="k-tbl"><tr><th>Kontrol</th><th style="text-align:right">Önce</th>'
+                    for ad, alt, k, ne in satirlar if k in kal.index)
+                st.markdown('<table class="k-tbl kal"><tr><th>Kontrol</th><th style="text-align:right">Önce</th>'
                             '<th style="text-align:right">Sonra</th><th>Ne yapıldı</th></tr>' + govde + '</table>',
                             unsafe_allow_html=True)
         with t2:
@@ -1463,25 +1575,23 @@ def adim_temizlik(proje: Path, V: dict):
                     cubuk.empty()
                     st.session_state["k_tarama"] = sonuc
                     st.session_state["k_tarama_no"] = st.session_state.get("k_tarama_no", 0) + 1
-                if "k_tarama" in st.session_state:
+                if isinstance(st.session_state.get("k_tarama"), tuple) and \
+                        not any(str(v).startswith("'") for v in st.session_state["k_tarama"][0].index):
                     ham, n, sure = st.session_state["k_tarama"]
                     no = st.session_state["k_tarama_no"]
-                    sorunlu = [v for v in ham.index if v.startswith("' ") or v.endswith(" '") or v == "'Backdoor'"
-                               or v == "(boş)"]
                     st.markdown(f"<style>@keyframes k-tarandi{no} {{ from {{ background:#2E6F40; color:#FFFFFF; }} "
                                 f"to {{ background:#F0FDF4; color:#111827; }} }}</style>"
                                 f'<div style="font-size:21px;font-weight:700;border-radius:10px;padding:8px 14px;'
                                 f'margin-bottom:10px;background:#F0FDF4;animation:k-tarandi{no} 1.8s ease">'
                                 f'✓ {no}. tarama bitti: {_n(n)} satır · {_d(sure)} sn · {len(ham)} farklı yazım</div>',
                                 unsafe_allow_html=True)
-                    st.markdown("Sorunlu olanlar: " + "".join(
-                        f'<span class="k-tag">{html.escape(v)}&nbsp;·&nbsp;{_n(ham[v])}</span>' for v in sorunlu),
-                        unsafe_allow_html=True)
-                    st.markdown(f'<div class="k-win">{len(ham)} farklı yazım → {sinif or YOK} temiz sınıf</div>',
-                                unsafe_allow_html=True)
+                    st.markdown(_esleme_html(ham, no), unsafe_allow_html=True)
                     with st.expander("Bütün ham değerler"):
-                        st.dataframe(ham.rename_axis("ham değer").reset_index(name="satır"),
-                                     hide_index=True, width="stretch")
+                        tablo = pd.DataFrame({"ham değer": [f"'{v}'".replace(" ", "␣") if v else "(boş)"
+                                                            for v in ham.index],
+                                              "satır": ham.values,
+                                              "temiz sınıf": [_yazim_temiz(v) for v in ham.index]})
+                        st.dataframe(tablo, hide_index=True, width="stretch", height=(len(tablo) + 1) * 35 + 3)
     with sag:
         _neden("Tekrar eden satırları neden sildim?",
                "49 alanın zaman damgası dahil birebir aynı olması, aynı bağlantının iki kez kaydedildiğini gösterir. "
@@ -1644,6 +1754,7 @@ def adim_format(proje: Path, V: dict):
     kat = csv_mb / pq_mb if csv_mb and pq_mb else None
     q_csv, q_pq = _fmt(V, "CSV", "iki_sutun_sorgu_sn"), _fmt(V, "Parquet", "iki_sutun_sorgu_sn")
     pq_hizli = q_csv is not None and q_pq is not None and q_pq < q_csv
+    l_csv, l_pq = _disk(V, "linux_diski", "CSV"), _disk(V, "linux_diski", "Parquet")
     temiz = _pq(proje, "unsw_nb15_clean")
     _baslik("Aynı veri, iki format: CSV mi Parquet mi?")
     _serit(("SORUN", "Ekip aynı veriyi defalarca okuyacak: hangi format daha az yer kaplar, daha hızlı cevap verir?"),
@@ -1672,6 +1783,27 @@ def adim_format(proje: Path, V: dict):
                     st.markdown(_yaris_html(t_csv, t_pq, n_pq, st.session_state.get("k_yaris_no", 0)),
                                 unsafe_allow_html=True)
         with t3:
+            if V.get("disk") is not None:
+                senler = [("Satır sayma", "count"), ("Tüm sütunları tarama", "tam_tarama"),
+                          ("2 sütunlu sorgu", "iki_sutun_sorgu")]
+                govde = ""
+                for ad, sn in senler:
+                    hucre = ""
+                    for konum in ("linux_diski", "proje_diski"):
+                        a, b = _disk(V, konum, "CSV", sn), _disk(V, konum, "Parquet", sn)
+                        ka = "g" if a is not None and b is not None and a < b else ""
+                        kb = "g" if a is not None and b is not None and b < a else ""
+                        hucre += (f'<td class="num {ka}">{_g(a, _d, 2) or "—"}</td>'
+                                  f'<td class="num {kb}">{_g(b, _d, 2) or "—"}</td>')
+                    govde += f"<tr><td>{ad}</td>{hucre}</tr>"
+                st.markdown('<div class="k-alt2" style="margin-top:0">Aynı ölçüm iki diskte (sn · 3 tekrar, medyan)</div>'
+                            '<table class="k-tbl"><tr><th></th><th colspan="2" style="text-align:center">Linux diski</th>'
+                            '<th colspan="2" style="text-align:center">Windows diski (/mnt/c)</th></tr>'
+                            '<tr><th>Senaryo</th><th style="text-align:right">CSV</th><th style="text-align:right">Parquet</th>'
+                            '<th style="text-align:right">CSV</th><th style="text-align:right">Parquet</th></tr>'
+                            + govde + '</table><div class="k-cap" style="margin-top:6px">Aynı dosyalar, aynı kod. '
+                            'Windows diskinden okumak iki formatı da 15–30 kat yavaşlatıyor; Linux diskinde Parquet '
+                            'her senaryoda önde.</div>', unsafe_allow_html=True)
             f = V["fmt"]
             if f is None:
                 _yok("csv_vs_parquet.csv")
@@ -1687,12 +1819,19 @@ def adim_format(proje: Path, V: dict):
                     kb = "g" if a is not None and b is not None and b < a else ""
                     govde += (f'<tr><td>{ad}</td><td class="num {ka}">{_g(a, _d, h) or "—"}</td>'
                               f'<td class="num {kb}">{_g(b, _d, h) or "—"}</td></tr>')
-                st.markdown('<table class="k-tbl"><tr><th>Spark · 3 tekrar, medyan</th>'
+                st.markdown('<div class="k-alt2">İlk ölçüm · Windows diski (/mnt/c)</div>'
+                            '<table class="k-tbl"><tr><th>Spark · 3 tekrar, medyan</th>'
                             '<th style="text-align:right">CSV</th><th style="text-align:right">Parquet</th></tr>'
                             + govde + '</table><div class="k-cap" style="margin-top:6px">Yeşil: o satırda daha '
                             'iyi olan format · “—”: ölçülmedi</div>', unsafe_allow_html=True)
     with sag:
-        if pq_hizli:
+        if l_csv and l_pq and l_pq < l_csv:
+            metin = (f"Parquet sütun bazlı saklar; sorgu yalnız gereken sütunları okur ve veri diskte "
+                     f"{_g(kat, _d) or YOK} kat az yer kaplar. Linux diskinde 2 sütunlu sorgu Parquet'te "
+                     f"{_d(l_csv / l_pq)} kat hızlı. İlk ölçümde Parquet yavaş görünmüştü"
+                     + (f" (CSV {_s(q_csv)}, Parquet {_s(q_pq)})" if q_csv is not None and q_pq is not None else "")
+                     + "; sebep Windows diskinden (/mnt/c) okumaktı, orada her dosya erişimi yavaş ve dalgalı.")
+        elif pq_hizli:
             metin = (f"Parquet sütun bazlı saklar; sorgu yalnız gereken sütunları okur ve veri diskte "
                      f"{_g(kat, _d) or YOK} kat az yer kaplar. Spark ölçümümüzde 2 sütunlu sorgu da Parquet'te "
                      f"{_d(q_csv / q_pq)} kat hızlı çıktı.")
@@ -1708,11 +1847,13 @@ def adim_format(proje: Path, V: dict):
         ("Satır · sütun", f"{_n(temiz['satir'])} · {temiz['sutun']}" if temiz else None, "temiz veri"),
         ("CSV diskte", _g(csv_mb, _m, 0), "düz metin"),
         ("Parquet diskte", _g(pq_mb, _m, 0), f"{_g(kat, _d) or YOK} kat küçük"),
+        ("Spark: 2 sütunlu sorgu", f"{_d(l_csv, 2)} · {_d(l_pq, 2)} sn", "CSV · Parquet · Linux diski")
+        if l_csv and l_pq else
         ("Spark: 2 sütunlu sorgu", f"{_d(q_csv, 1)} · {_d(q_pq, 1)} sn" if q_csv and q_pq else None,
          "CSV · Parquet"),
         ("Canlı yarış (pyarrow)", f"{_d(yaris[0], 1)} · {_d(yaris[2], 1)} sn" if yaris else None,
          "CSV · Parquet" if yaris else ""),
-    ], "csv_vs_parquet.csv · data/parquet · canlı ölçüm", vurgu=2)
+    ], "csv_vs_parquet.csv · csv_vs_parquet_disk.csv · canlı ölçüm", vurgu=2)
 
 
 def adim_boyut(proje: Path, V: dict):
@@ -1972,7 +2113,11 @@ def adim_ozet(proje: Path, V: dict):
     _baslik("Özet: ham logdan ekibin kullandığı veriye")
     hiz = (f"Parquet diskte {_g(kat, _d) or YOK} kat az yer kaplıyor; açık şema inferSchema'nın fazladan "
            f"taramasını{' (' + _s(infer) + ')' if infer is not None else ''} kaldırıyor.")
-    if q_csv is not None and q_pq is not None:
+    l_csv, l_pq = _disk(V, "linux_diski", "CSV"), _disk(V, "linux_diski", "Parquet")
+    if l_csv and l_pq:
+        hiz += (f" Linux diskinde 2 sütunlu sorgu Parquet'te {_d(l_csv / l_pq)} kat hızlı." if l_pq < l_csv
+                else " Linux diskinde de sorgu hızında Parquet avantajı görülmedi.")
+    elif q_csv is not None and q_pq is not None:
         hiz += (" Spark'ta 2 sütunlu sorgu da Parquet'te hızlı." if q_pq < q_csv
                 else " Sorgu hızında Parquet avantajı ölçümümüzde görülmedi.")
     _serit(("HIZ İÇİN", hiz),

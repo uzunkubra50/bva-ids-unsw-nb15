@@ -1,0 +1,13 @@
+konum,format,senaryo,medyan_sn,min_sn,max_sn
+proje_diski,CSV,count,9.892,9.815,10.048
+proje_diski,CSV,tam_tarama,10.247,10.164,10.27
+proje_diski,CSV,iki_sutun_sorgu,9.55,9.438,9.625
+proje_diski,Parquet,count,7.929,7.794,7.973
+proje_diski,Parquet,tam_tarama,9.423,9.092,9.523
+proje_diski,Parquet,iki_sutun_sorgu,8.176,8.141,8.329
+linux_diski,CSV,count,0.364,0.351,0.424
+linux_diski,CSV,tam_tarama,1.257,1.191,1.294
+linux_diski,CSV,iki_sutun_sorgu,0.638,0.566,0.661
+linux_diski,Parquet,count,0.174,0.173,0.196
+linux_diski,Parquet,tam_tarama,1.174,1.122,1.263
+linux_diski,Parquet,iki_sutun_sorgu,0.342,0.314,0.345
