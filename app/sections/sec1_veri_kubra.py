@@ -318,6 +318,29 @@ CSS = """
 .k-igne:has(.tur:hover) .iz i { filter:opacity(.25); }
 .k-tag { display:inline-block; padding:3px 10px; border-radius:999px; font-size:18px; font-weight:700;
          margin:3px 5px 3px 0; background:#F3F4F6; color:#111827; font-family:ui-monospace,Consolas,monospace; }
+.k-esle .ust { font-size:20px; line-height:1.4; color:#111827; margin:2px 0 10px 0; }
+.k-esle code { font-family:ui-monospace,Consolas,monospace; }
+.k-esle .ust code { font-size:18px; }
+.k-esle .bas { display:grid; grid-template-columns:1fr 34px 210px; gap:10px; font-size:16px; font-weight:700;
+               color:#6B7280; padding:0 4px 4px 4px; }
+.k-esle .sat { display:grid; grid-template-columns:1fr 34px 210px; gap:10px; align-items:center;
+               border-top:1px solid #E5E7EB; padding:8px 4px; }
+.k-esle .ham { display:flex; flex-wrap:wrap; gap:6px; font-size:20px; }
+.k-esle .y { display:inline-flex; flex-wrap:wrap; align-items:baseline; column-gap:8px; background:#F3F4F6; border-radius:10px;
+             padding:4px 10px; }
+.k-esle .y code { font-size:20px; font-weight:700; color:#111827; background:none; padding:0; white-space:nowrap; }
+.k-esle .y b { font-size:18px; font-variant-numeric:tabular-nums; color:#374151; }
+.k-esle .y em { font-style:normal; font-size:15px; color:#6B7280; white-space:nowrap; }
+.k-esle .y em.d { color:#2E6F40; }
+.k-esle .y.ok { background:#F0FDF4; }
+.k-esle i.sp { display:inline-block; width:.62em; height:.95em; vertical-align:-.12em; margin:0 2px;
+               border:2px dashed #374151; border-radius:3px; background:#FFFFFF; }
+.k-esle i.bos { font-style:italic; color:#6B7280; }
+.k-esle .ok { font-size:24px; font-weight:800; color:#2E6F40; text-align:center; }
+.k-esle .tem b { display:block; font-size:21px; font-weight:800; color:#14532D; }
+.k-esle .tem span { font-size:16px; color:#6B7280; font-variant-numeric:tabular-nums; }
+.k-esle .dogru .ham { font-size:20px; color:#374151; }
+.k-esle .alt { font-size:16px; color:#6B7280; margin-top:8px; line-height:1.4; }
 .k-win { background:#F0FDF4; border:2px solid #2E6F40; border-radius:12px; padding:8px 16px;
          font-size:21px; font-weight:800; color:#14532D; }
 .k-note { background:#F9FAFB; border:1px solid #E5E7EB; border-radius:12px; padding:8px 16px;
@@ -783,8 +806,70 @@ def _ham_attack_cat_say(paths: tuple, ilerleme=None):
         ilerleme(len(paths), okunan)
     s = pd.concat(parcalar, ignore_index=True)
     sure = time.perf_counter() - t0
-    ham = s.fillna("").map(lambda v: f"'{v}'" if v != "" else "(boş)").value_counts()
-    return ham, len(s), sure
+    return s.fillna("").value_counts(), len(s), sure
+
+
+ATTACK_CAT_ESLEME = {"Backdoor": "Backdoors"}  # notebook'taki esleme ile ayni
+
+
+def _yazim_temiz(v: str) -> str:
+    """Notebook'taki kural: trim, bos -> Normal, yazim esleme."""
+    v = v.strip()
+    return ATTACK_CAT_ESLEME.get(v, v) if v else "Normal"
+
+
+def _yazim_sorun(v: str) -> str:
+    if v.strip() == "":
+        return "boş = Normal kayıt"
+    if v != v.strip():
+        return "başta / sonda boşluk"
+    if v in ATTACK_CAT_ESLEME:
+        return "farklı yazım"
+    return ""
+
+
+def _yazim_goster(v: str) -> str:
+    """Bosluklari gorunur yapar: her bosluk kesik cizgili kucuk bir kutu olur."""
+    if v.strip() == "":
+        return '<i class="bos">(boş)</i>'
+    return "".join('<i class="sp"></i>' if ch == " " else html.escape(ch) for ch in v)
+
+
+def _esleme_html(ham: pd.Series, no: int) -> str:
+    gruplar: dict[str, list] = {}
+    for v, n in ham.items():
+        gruplar.setdefault(_yazim_temiz(v), []).append((v, int(n)))
+    sorunlu = {k: g for k, g in gruplar.items() if len(g) > 1 or any(_yazim_sorun(v) for v, _ in g)}
+    dogru = [k for k in gruplar if k not in sorunlu]
+    sira = sorted((k for k in sorunlu if k != "Normal"), key=lambda k: -sum(n for _, n in sorunlu[k]))
+    if "Normal" in sorunlu:
+        sira.append("Normal")
+    satirlar = []
+    for i, k in enumerate(sira):
+        g = sorted(sorunlu[k], key=lambda x: -x[1])
+        hucre = "".join(
+            f'<span class="y{" ok" if not _yazim_sorun(v) else ""}"><code>{_yazim_goster(v)}</code><b>{_n(n)}</b>'
+            + (f'<em>{_yazim_sorun(v)}</em>' if _yazim_sorun(v) else '<em class="d">doğru yazım</em>') + '</span>'
+            for v, n in g)
+        satirlar.append(
+            f'<div class="sat" style="animation:k-es{no} .5s ease {.15 + i * .35:.2f}s both">'
+            f'<div class="ham">{hucre}</div><div class="ok">→</div>'
+            f'<div class="tem"><b>{html.escape(k)}</b><span>{_n(sum(n for _, n in g))} satır</span></div></div>')
+    if dogru:
+        satirlar.append(
+            f'<div class="sat dogru" style="animation:k-es{no} .5s ease {.15 + len(sira) * .35:.2f}s both">'
+            f'<div class="ham">{" · ".join(html.escape(k) for k in dogru)}</div><div class="ok">→</div>'
+            f'<div class="tem"><b>✓ değişmedi</b><span>zaten tek yazım</span></div></div>')
+    return (f"<style>@keyframes k-es{no} {{ from {{ opacity:0; transform:translateX(-14px); }} "
+            f"to {{ opacity:1; transform:none; }} }}</style>"
+            '<div class="k-esle"><div class="ust">Aynı sınıf farklı yazılınca Spark onu <b>ayrı sınıf</b> sayar. '
+            'Temizlikte boşluklar kırpıldı, <code>Backdoor</code> → <code>Backdoors</code> yapıldı, '
+            'boş hücrelere <code>Normal</code> yazıldı.</div>'
+            '<div class="bas"><span>Ham dosyadaki yazımlar</span><span></span><span>Temiz sınıf</span></div>'
+            + "".join(satirlar)
+            + f'<div class="k-win" style="margin-top:10px">{len(ham)} farklı ham yazım → {len(gruplar)} temiz sınıf</div>'
+            '<div class="alt"><i class="sp"></i> = boşluk karakteri · sayılar ham dosyadan, tekrarlar '
+            'silinmeden önce (bu yüzden 4 · Dağılım\'daki sayılardan büyük)</div></div>')
 
 
 @st.cache_data(show_spinner=False)
@@ -1413,7 +1498,6 @@ def adim_temizlik(proje: Path, V: dict):
     raw = proje / "data" / "raw"
     once, sonra = _kal(V, "satir"), _kal(V, "satir", "sonra")
     tekrar, bos, hatali = _kal(V, "tekrar_eden_satir"), _kal(V, "eksik_hucre"), _kal(V, "hatali_tip")
-    sinif = len(V["dag"]) if V["dag"] is not None else None
     oran = 100 * tekrar / once if once and tekrar is not None else None
     _baslik("Veri kirli geldi: tekrarlar, boşluklar, yazım farkları")
     _serit(("SORUN", f"Satırların %{_g(oran, _d) or YOK}'i birebir tekrar, {_g(bos, lambda x: _d(x / 1e6))} "
@@ -1463,25 +1547,23 @@ def adim_temizlik(proje: Path, V: dict):
                     cubuk.empty()
                     st.session_state["k_tarama"] = sonuc
                     st.session_state["k_tarama_no"] = st.session_state.get("k_tarama_no", 0) + 1
-                if "k_tarama" in st.session_state:
+                if isinstance(st.session_state.get("k_tarama"), tuple) and \
+                        not any(str(v).startswith("'") for v in st.session_state["k_tarama"][0].index):
                     ham, n, sure = st.session_state["k_tarama"]
                     no = st.session_state["k_tarama_no"]
-                    sorunlu = [v for v in ham.index if v.startswith("' ") or v.endswith(" '") or v == "'Backdoor'"
-                               or v == "(boş)"]
                     st.markdown(f"<style>@keyframes k-tarandi{no} {{ from {{ background:#2E6F40; color:#FFFFFF; }} "
                                 f"to {{ background:#F0FDF4; color:#111827; }} }}</style>"
                                 f'<div style="font-size:21px;font-weight:700;border-radius:10px;padding:8px 14px;'
                                 f'margin-bottom:10px;background:#F0FDF4;animation:k-tarandi{no} 1.8s ease">'
                                 f'✓ {no}. tarama bitti: {_n(n)} satır · {_d(sure)} sn · {len(ham)} farklı yazım</div>',
                                 unsafe_allow_html=True)
-                    st.markdown("Sorunlu olanlar: " + "".join(
-                        f'<span class="k-tag">{html.escape(v)}&nbsp;·&nbsp;{_n(ham[v])}</span>' for v in sorunlu),
-                        unsafe_allow_html=True)
-                    st.markdown(f'<div class="k-win">{len(ham)} farklı yazım → {sinif or YOK} temiz sınıf</div>',
-                                unsafe_allow_html=True)
+                    st.markdown(_esleme_html(ham, no), unsafe_allow_html=True)
                     with st.expander("Bütün ham değerler"):
-                        st.dataframe(ham.rename_axis("ham değer").reset_index(name="satır"),
-                                     hide_index=True, width="stretch")
+                        tablo = pd.DataFrame({"ham değer": [f"'{v}'".replace(" ", "␣") if v else "(boş)"
+                                                            for v in ham.index],
+                                              "satır": ham.values,
+                                              "temiz sınıf": [_yazim_temiz(v) for v in ham.index]})
+                        st.dataframe(tablo, hide_index=True, width="stretch", height=(len(tablo) + 1) * 35 + 3)
     with sag:
         _neden("Tekrar eden satırları neden sildim?",
                "49 alanın zaman damgası dahil birebir aynı olması, aynı bağlantının iki kez kaydedildiğini gösterir. "
