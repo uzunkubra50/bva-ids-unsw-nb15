@@ -1,0 +1,11 @@
+attack_cat,grup,toplam,dogru,hatali,basari_orani_%,hata_orani_%,model
+Fuzzers,Saldiri (FN analizi),2102,2097,5,99.76,0.24,HistGradientBoosting
+Exploits,Saldiri (FN analizi),2758,2756,2,99.93,0.07,HistGradientBoosting
+Analysis,Saldiri (FN analizi),185,185,0,100.0,0.0,HistGradientBoosting
+Backdoors,Saldiri (FN analizi),200,200,0,100.0,0.0,HistGradientBoosting
+DoS,Saldiri (FN analizi),574,574,0,100.0,0.0,HistGradientBoosting
+Generic,Saldiri (FN analizi),2502,2502,0,100.0,0.0,HistGradientBoosting
+Reconnaissance,Saldiri (FN analizi),1261,1261,0,100.0,0.0,HistGradientBoosting
+Shellcode,Saldiri (FN analizi),141,141,0,100.0,0.0,HistGradientBoosting
+Worms,Saldiri (FN analizi),16,16,0,100.0,0.0,HistGradientBoosting
+Normal,Normal (FP analizi),190261,187543,2718,98.57,1.43,HistGradientBoosting

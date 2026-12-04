@@ -1,0 +1,5 @@
+durum,sttl,dttl,dur,sbytes,dbytes,byte_orani,src_baglanti_1dk,src_farkli_port_1dk
+FN (Kaçırılan Saldırı),226.57,188.57,5.03,782.0,322.0,154.49,231.57,7.29
+FP (Yanlış Alarm),231.04,190.85,0.99,4857.44,618.59,159.27,88.97,9.59
+TN (Doğru Normal),32.03,29.03,0.6,4471.71,44007.5,6.6,136.2,58.79
+TP (Yakalanan Saldırı),214.62,137.32,1.49,24834.0,13720.76,213.77,122.92,9.0

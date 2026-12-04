@@ -1,0 +1,13 @@
+set,satir,sentetik,motor,model,okuma_hazirlik_sn,egitim_sn,tahmin_sn,toplam_sn,python_rss_mb,jvm_heap_mb,durum
+100k,100000,0,Spark ML,LogisticRegression,2.297,0.799,0.437,3.533,1829.6,1827.9,OK
+100k,100000,0,Spark ML,RandomForest,2.297,1.68,0.069,4.046,1829.7,2440.8,OK
+100k,100000,0,scikit-learn,LogisticRegression,0.231,0.697,0.064,0.992,2024.8,,OK
+100k,100000,0,scikit-learn,RandomForest,0.231,0.651,0.076,0.958,2046.9,,OK
+1M,1000000,0,Spark ML,LogisticRegression,11.05,3.459,2.314,16.823,2046.9,1767.9,OK
+1M,1000000,0,Spark ML,RandomForest,11.05,12.635,0.289,23.974,2046.9,2649.1,OK
+1M,1000000,0,scikit-learn,LogisticRegression,1.127,7.621,0.565,9.313,4349.5,,OK
+1M,1000000,0,scikit-learn,RandomForest,1.127,6.639,0.588,8.354,2621.9,,OK
+5M_SENTETIK,5000000,1,Spark ML,LogisticRegression,18.79,5.44,4.362,28.592,252.3,6805.9,OK
+5M_SENTETIK,5000000,1,Spark ML,RandomForest,18.79,24.752,0.435,43.977,99.3,4980.3,OK
+5M_SENTETIK,5000000,1,scikit-learn,LogisticRegression,8.336,58.704,2.984,70.024,6806.8,,OK
+5M_SENTETIK,5000000,1,scikit-learn,RandomForest,8.336,38.303,2.943,49.582,3483.2,,OK
