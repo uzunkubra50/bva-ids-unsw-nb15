@@ -145,25 +145,22 @@ def _grafik(c: alt.Chart, yukseklik: int = 300) -> alt.Chart:
 
 MIMARI_DOT = """
 digraph {
-  rankdir=LR; bgcolor="transparent";
+  rankdir=LR; bgcolor="transparent"; nodesep=0.18; ranksep=0.3;
   node [shape=box, style="rounded,filled", fillcolor="#FFFFFF", color="#9CA3AF",
-        fontname="Helvetica", fontsize=15];
+        fontname="Helvetica", fontsize=16, margin="0.12,0.06"];
   edge [color="#6B7280"];
-  ham   [label="Ağ logları\\nUNSW-NB15"];
-  set   [label="Deney setleri\\n100k · 1M · 5M\\n(Kübra)", shape=cylinder];
-  batch [label="Spark batch işi\\nsaatte bir, tüm veri", fillcolor="#FEF3C7"];
+  set   [label="Deney setleri\\n(Kübra)", shape=cylinder];
+  batch [label="Spark batch\\nsaatte bir", fillcolor="#FEF3C7"];
+  analiz[label="Örüntü analizi\\n(Fetih)", fillcolor="#FEF3C7"];
   ml    [label="ML modeli\\n(Ali)", fillcolor="#FEF3C7"];
-  rapor [label="Periyodik rapor"];
-  kafka [label="Log dosyaları\\n(gerçekte Kafka)", fillcolor="#E8F5E9"];
-  ss    [label="Structured Streaming\\nmicro-batch, sadece yeni veri", fillcolor="#E8F5E9"];
-  kural [label="1 dk pencere\\n+ tespit kuralı", fillcolor="#E8F5E9"];
+  dosya [label="Yeni log\\ndosyaları", fillcolor="#E8F5E9"];
+  ss    [label="Structured Streaming\\n1 dk pencere + kural", fillcolor="#E8F5E9"];
   alarm [label="Anlık alarm", fillcolor="#FEE2E2"];
   soc   [label="SOC analisti", shape=ellipse];
-  ham -> set;
-  set -> batch -> rapor;
-  batch -> ml -> rapor;
-  set -> kafka -> ss -> kural -> alarm;
-  rapor -> soc; alarm -> soc;
+  set -> batch; batch -> analiz; batch -> ml;
+  analiz -> soc [label=" rapor", fontsize=13, fontcolor="#6B7280"];
+  ml -> soc;
+  set -> dosya -> ss -> alarm -> soc;
 }
 """
 
@@ -273,8 +270,6 @@ def adim_mimari(v: Veri):
     st.write("")
     _ders("<b>Eşikleri uydurmadım, veriden öğrendim.</b> 1 M gerçek kayıtta yalnızca normal trafiğe baktım: "
           "normal davranışın <b>%99,9</b>'u bu değerlerin altında kalıyor.")
-    _ders("Log kaynağı olarak dosya kullandım; gerçek sistemde burada <b>Kafka</b> olurdu. "
-          "Kafka taşıma katmanıdır, işlem motoru değil: sorgu kodu aynı kalır, yalnızca okuma satırı değişir.", "warn")
     _sozluk("Kısa sözlük", [
         ("batch", "biriken veriyi belirli aralıklarla toplu işleme"),
         ("streaming", "veriyi geldikçe, sürekli işleme"),
