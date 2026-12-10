@@ -59,16 +59,32 @@ Değerler `notebooks/01_veri_hazirlama.ipynb` çalıştırılarak üretildi; kay
 Grafikler: `docs/figures/sinif_dagilimi.png`, `csv_vs_parquet.png`, `veri_boyutlari.png`, `port_tarama_gostergesi.png`. Alan açıklamaları: `docs/veri_sozlugu.md`.
 
 ### 2. Fetih Çakmak — Spark Analizi (`02_spark_analiz.ipynb`)
-- [ ] Kübra'nın ürettiği Parquet dosyalarını PySpark ile okumak.
-- [ ] IP, port, protokol ve zaman bazlı ileri analitik (`aggregation`) sorguları yazmak:
+- [x] Kübra'nın ürettiği Parquet dosyalarını PySpark ile okumak.
+- [x] IP, port, protokol ve zaman bazlı ileri analitik (`aggregation`) sorguları yazmak:
   - En çok bağlantı kuran ilk 10 IP
   - Saatlik trafik yoğunluğu
   - Protokol dağılımı
   - Saldırı türüne göre ortalama bayt ve paket sayıları
-- [ ] Saldırı örüntülerini (port tarama, DoS/Generic yoğunluğu vb.) analiz etmek ve `matplotlib` ile görselleştirmek.
-- [ ] *(İsteğe bağlı)* Spark `window` fonksiyonlarıyla zaman penceresi analizi yapmak.
-- [ ] **Kurulum Sorumlusu:** Ekibin karşılaştığı Spark / `winutils` / bellek sorunlarını çözmek ve kısa bir "Sorunlar ve Çözümleri" notunu `docs/` altına eklemek.
-- [ ] Dashboard görsellerinde Burhan'a destek vermek.
+- [x] Saldırı örüntülerini (port tarama, DoS/Generic yoğunluğu vb.) analiz etmek ve `matplotlib` ile görselleştirmek.
+- [x] *(İsteğe bağlı)* Spark `window` fonksiyonlarıyla zaman penceresi analizi yapmak.
+- [x] **Kurulum Sorumlusu:** Ekibin karşılaştığı Spark / `winutils` / bellek sorunlarını çözmek ve kısa bir "Sorunlar ve Çözümleri" notunu `docs/` altına eklemek.
+- [x] Dashboard görsellerinde Burhan'a destek vermek.
+
+#### Fetih — Ölçülen Sonuçlar
+
+Değerler `notebooks/02_spark_analiz.ipynb` çalıştırılarak üretildi (Windows, `local[*]`, 8 çekirdek); kaynak dosyalar `docs/results/fetih_*.csv`.
+
+| Konu | Sonuç | Kaynak |
+| :--- | :--- | :--- |
+| Sütunlar | 61 = 49 ham + 11 Kübra'nın türettiği + `kaynak_dosya`; analizde türetilenlerden `saat`, `dakika`, `stime_ts` kullanıldı | `fetih_sutun_kullanimi.csv` |
+| Column pruning | `explain()` → `ReadSchema: struct<sbytes,attack_cat>`: 61 sütundan 2'si okunuyor | notebook 2.1 |
+| Kim? | İlk 10 IP'nin saldırı oranı %0; **99.643** saldırı bağlantısının tamamı `175.45.176.0/24` ağındaki 4 IP'den | `fetih_top10_ip.csv`, `fetih_alt_ag.csv` |
+| Ne zaman? | İki kayıt oturumu: 22 Ocak (%1,4 saldırı) ve 18 Şubat (%8,2); 14–23 saatleri yalnızca 22 Ocak'ta | `fetih_kayit_oturumlari.csv` |
+| Protokol | 135 protokol; normal trafik yalnızca 9'unda, kalan **126**'sı %100 saldırı (110'unda tam 46 bağlantı) | `fetih_protokol.csv` |
+| Port tarama | IP-dakika başına farklı port: normal en fazla 104, saldırgan **197**; eşik 105 → 10 alarm, 0 yanlış | `fetih_port_tarama_dagilim.csv` |
+| DoS | 18 Şubat'ta 5 dk pencerede medyan 25, 6 patlama (>150) ~120 dk arayla | `fetih_dos_patlamalari.csv` |
+| Ölçek | 100k → 5M (50 kat): sorgu süresi 4 çalıştırmada **1,4–2,1 kat** arttı | `fetih_olcek_sureleri.csv` |
+| Doğrulama | 6 Spark sonucu pandas ile yeniden hesaplandı: sayımlarda fark 0; yalnız `percentile_approx` %99 dilimi 32 (pandas 31,95) | `fetih_spark_pandas_dogrulama.csv` |
 
 ### 3. Ali Hüseyinoğlu — Makine Öğrenmesi (`03_model.ipynb`)
 - [ ] Ortak `requirements.txt` dosyasını oluşturmak ve metrik hesaplama fonksiyonlarının iskeletini erken aşamada hazırlamak.
