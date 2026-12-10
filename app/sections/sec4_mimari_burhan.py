@@ -30,37 +30,40 @@ RENK_KURAL, RENK_MODEL = "#D97706", "#2563EB"
 
 CSS = """
 <style>
-.b-hero { font-size: 1.9rem; font-weight: 800; color:#111827; margin: 0 0 .2rem 0; line-height:1.25; }
-.b-sub  { font-size: 1.05rem; color:#4B5563; margin-bottom: 1rem; }
-.b-h2   { font-size: 1.35rem; font-weight: 800; color:#111827; margin: 1.6rem 0 .3rem 0; line-height:1.25; }
-.b-big  { background:#FFFFFF; border:1px solid #E5E7EB; border-radius:14px; padding:14px 16px; height:100%; }
-.b-big .lbl { font-size:.86rem; color:#4B5563; font-weight:600; }
-.b-big .num { font-size:clamp(1.3rem, 1.8vw, 2.0rem); font-weight:800; color:#111827; line-height:1.2; margin:.25rem 0; white-space:nowrap; }
+.b-hero { font-size: 2.4rem; font-weight: 800; color:#111827; margin: 0 0 .2rem 0; line-height:1.25; }
+.b-sub  { font-size: 1.3rem; color:#4B5563; margin-bottom: 1rem; }
+.b-h2   { font-size: 1.8rem; font-weight: 800; color:#111827; margin: 1.6rem 0 .3rem 0; line-height:1.25; }
+.b-big  { background:#FFFFFF; border:1px solid #E5E7EB; border-radius:14px; padding:16px 18px; height:100%; }
+.b-big .lbl { font-size:1.08rem; color:#4B5563; font-weight:600; }
+.b-big .num { font-size:clamp(1.7rem, 2.5vw, 2.7rem); font-weight:800; color:#111827; line-height:1.2; margin:.25rem 0; white-space:nowrap; }
 .b-big .num.g { color:#2E6F40; } .b-big .num.r { color:#B42318; } .b-big .num.b { color:#1F4E79; } .b-big .num.a { color:#B45309; }
-.b-big .cap { font-size:.82rem; color:#6B7280; min-height:1.2em; }
+.b-big .cap { font-size:1.02rem; color:#6B7280; min-height:1.2em; }
 .b-flow { display:flex; align-items:stretch; gap:6px; overflow-x:auto; margin:.6rem 0 1rem 0; }
-.b-node { background:#F8FAFC; border:1.5px solid #CBD5E1; border-radius:10px; padding:8px 11px; font-size:.84rem; min-width:118px; }
-.b-node b { display:block; font-size:.9rem; color:#111827; }
+.b-node { background:#F8FAFC; border:1.5px solid #CBD5E1; border-radius:10px; padding:10px 13px; font-size:1.02rem; min-width:140px; }
+.b-node b { display:block; font-size:1.12rem; color:#111827; }
 .b-node.hot { border-color:#B42318; background:#FEF2F2; }
 .b-node.done { border-color:#2E6F40; background:#F0FDF4; }
 .b-node.amb { border-color:#D97706; background:#FFFBEB; }
 .b-arr { color:#9CA3AF; font-weight:700; align-self:center; }
 .b-ders { display:flex; gap:14px; align-items:flex-start; background:#FFFFFF; border:1px solid #E5E7EB; border-radius:14px;
-          padding:14px 18px; margin:.6rem 0 .4rem 0; font-size:1.02rem; line-height:1.5; color:#111827; }
-.b-etiket { flex:none; font-size:.78rem; font-weight:700; padding:3px 10px; border-radius:999px; margin-top:2px; }
+          padding:14px 18px; margin:.6rem 0 .4rem 0; font-size:1.25rem; line-height:1.5; color:#111827; }
+.b-etiket { flex:none; font-size:.95rem; font-weight:700; padding:3px 10px; border-radius:999px; margin-top:2px; }
 .b-ders.ok .b-etiket { background:#E8F5E9; color:#1B5E20; }
 .b-ders.warn .b-etiket { background:#FEF3C7; color:#92400E; }
 .b-kutu { background:#FFFFFF; border:1px solid #E5E7EB; border-radius:14px; padding:14px 16px; margin:.4rem 0; }
-.b-kutu-bas { font-size:.86rem; font-weight:700; color:#4B5563; margin-bottom:10px; }
-.b-sozluk { display:grid; grid-template-columns:repeat(auto-fill, minmax(260px, 1fr)); gap:10px 18px; }
-.b-terim { display:flex; gap:10px; align-items:baseline; font-size:.88rem; color:#374151; line-height:1.4; }
-.b-terim code { flex:none; font-family:ui-monospace,Consolas,monospace; font-size:.8rem; font-weight:600;
+.b-kutu-bas { font-size:1.08rem; font-weight:700; color:#4B5563; margin-bottom:10px; }
+.b-sozluk { display:grid; grid-template-columns:repeat(auto-fill, minmax(320px, 1fr)); gap:12px 20px; }
+.b-terim { display:flex; gap:10px; align-items:baseline; font-size:1.08rem; color:#374151; line-height:1.4; }
+.b-terim code { flex:none; font-family:ui-monospace,Consolas,monospace; font-size:1rem; font-weight:600;
           background:#F3F4F6; color:#111827; padding:2px 8px; border-radius:6px; min-width:64px; text-align:center; }
-.b-cm { display:grid; grid-template-columns:130px 1fr 1fr; gap:8px; font-size:.9rem; }
+.b-cm { display:grid; grid-template-columns:150px 1fr 1fr; gap:8px; font-size:1.08rem; }
 .b-cm .h { text-align:center; font-weight:700; color:#4B5563; }
 .b-cm .s { font-weight:700; color:#4B5563; align-self:center; }
 .b-cm .c { padding:14px; border-radius:10px; text-align:center; border:1px solid #E5E7EB; }
-.b-cm .c b { font-size:1.35rem; display:block; }
+.b-cm .c b { font-size:1.7rem; display:block; }
+[data-testid="stCaptionContainer"] p { font-size:1.05rem !important; }
+[data-testid="stMain"] [data-testid="stMarkdownContainer"] > p { font-size:1.15rem; }
+[data-testid="stMain"] [data-testid="stMarkdownContainer"] h4 { font-size:1.5rem; }
 </style>
 """
 
@@ -135,8 +138,8 @@ def _gorsel(fig: Path, ad: str):
 def _grafik(c: alt.Chart, yukseklik: int = 300) -> alt.Chart:
     return (c.properties(height=yukseklik)
              .configure_axis(gridColor="#F3F4F6", domainColor="#D1D5DB", tickColor="#D1D5DB",
-                             labelColor="#374151", titleColor="#374151", labelFontSize=13, titleFontSize=13)
-             .configure_legend(labelColor="#374151", titleColor="#374151", orient="top", labelFontSize=13)
+                             labelColor="#374151", titleColor="#374151", labelFontSize=16, titleFontSize=16)
+             .configure_legend(labelColor="#374151", titleColor="#374151", orient="top", labelFontSize=16)
              .configure_view(strokeWidth=0))
 
 
@@ -144,7 +147,7 @@ MIMARI_DOT = """
 digraph {
   rankdir=LR; bgcolor="transparent";
   node [shape=box, style="rounded,filled", fillcolor="#FFFFFF", color="#9CA3AF",
-        fontname="Helvetica", fontsize=12];
+        fontname="Helvetica", fontsize=15];
   edge [color="#6B7280"];
   ham   [label="Ağ logları\\nUNSW-NB15"];
   set   [label="Deney setleri\\n100k · 1M · 5M\\n(Kübra)", shape=cylinder];
@@ -350,7 +353,7 @@ def adim_mikrobatch(v: Veri):
             color=alt.Color("ayar:N", legend=None,
                             scale=alt.Scale(domain=[f"{n_b} partition", f"{n_k} partition"], range=["#B42318", RENK_STREAM])),
             tooltip=[alt.Tooltip("ayar:N", title="Ayar"), alt.Tooltip("medyan_batch_ms:Q", title="Medyan (ms)", format=",")])
-        yazi = bar.mark_text(dy=-10, color="#111827", fontSize=14).encode(text=alt.Text("medyan_batch_ms:Q", format=","))
+        yazi = bar.mark_text(dy=-10, color="#111827", fontSize=16).encode(text=alt.Text("medyan_batch_ms:Q", format=","))
         st.altair_chart(_grafik(bar + yazi), use_container_width=True)
     with g[1]:
         st.markdown(f"**Paket büyüdükçe throughput** ({n_k} partition)")
@@ -439,14 +442,14 @@ def adim_karsilastirma(v: Veri):
         k["tur"] = k["mimari"].map(lambda m: "Streaming" if m.startswith("Streaming") else "Batch")
         k["etiket"] = k["okunur"].str.replace(".", ",", regex=False)
         bar = alt.Chart(k).mark_bar(cornerRadiusEnd=4, size=26).encode(
-            y=alt.Y("mimari:N", title=None, sort=list(k["mimari"]), axis=alt.Axis(labelFontSize=13, labelLimit=260)),
+            y=alt.Y("mimari:N", title=None, sort=list(k["mimari"]), axis=alt.Axis(labelFontSize=16, labelLimit=360)),
             x=alt.X("ortalama_tespit_gecikmesi_sn:Q", scale=alt.Scale(type="log"),
                     title="ortalama tespit gecikmesi (sn, log ölçek)"),
             color=alt.Color("tur:N", title=None,
                             scale=alt.Scale(domain=["Streaming", "Batch"], range=[RENK_STREAM, RENK_BATCH])),
             tooltip=[alt.Tooltip("mimari:N", title="Mimari"), alt.Tooltip("etiket:N", title="Gecikme"),
                      alt.Tooltip("streaminge_gore_kat:Q", title="Streaming'e göre kat", format=",")])
-        yazi = bar.mark_text(align="left", dx=5, color="#111827", fontSize=13).encode(text="etiket:N")
+        yazi = bar.mark_text(align="left", dx=5, color="#111827", fontSize=16).encode(text="etiket:N")
         st.altair_chart(_grafik(bar + yazi, 260), use_container_width=True)
     else:
         _yok("burhan_batch_vs_stream.csv")
@@ -497,11 +500,11 @@ def adim_dogruluk(v: Veri):
             s = v.sinif.copy()
             s["yuzde"] = s["recall"] * 100
             bar = alt.Chart(s).mark_bar(cornerRadiusEnd=4, size=16, color=RENK_KURAL).encode(
-                y=alt.Y("attack_cat:N", title=None, sort="-x", axis=alt.Axis(labelFontSize=13)),
+                y=alt.Y("attack_cat:N", title=None, sort="-x", axis=alt.Axis(labelFontSize=16, labelLimit=320)),
                 x=alt.X("yuzde:Q", title="yakalanan (%)", scale=alt.Scale(domain=[0, 100])),
                 tooltip=[alt.Tooltip("attack_cat:N", title="Tür"), alt.Tooltip("n:Q", title="Saldırı sayısı", format=","),
                          alt.Tooltip("yuzde:Q", title="Recall (%)", format=".1f")])
-            yazi = bar.mark_text(align="left", dx=4, color="#111827", fontSize=13).encode(
+            yazi = bar.mark_text(align="left", dx=4, color="#111827", fontSize=16).encode(
                 text=alt.Text("yuzde:Q", format=".0f"))
             st.altair_chart(_grafik(bar + yazi, 300), use_container_width=True)
     _ders("<b>Sayma kuralı sadece hacim yaratan saldırıları görüyor.</b> Çok bağlantı açan Analysis ve Backdoors "
@@ -537,13 +540,13 @@ def adim_sonuc(v: Veri):
         ])
         d["olcut"] = d["olcut"].map({"precision": "Precision", "recall": "Recall", "f1": "F1"})
         ch = alt.Chart(d).mark_bar(cornerRadiusTopLeft=4, cornerRadiusTopRight=4).encode(
-            x=alt.X("olcut:N", title=None, sort=["Precision", "Recall", "F1"], axis=alt.Axis(labelAngle=0, labelFontSize=14)),
+            x=alt.X("olcut:N", title=None, sort=["Precision", "Recall", "F1"], axis=alt.Axis(labelAngle=0, labelFontSize=16)),
             xOffset=alt.XOffset("yontem:N"),
             y=alt.Y("deger:Q", title=None, scale=alt.Scale(domain=[0, 1])),
             color=alt.Color("yontem:N", title=None,
                             scale=alt.Scale(domain=["Kural (hızlı)", f"Model: {e['model']}"], range=[RENK_KURAL, RENK_MODEL])),
             tooltip=["yontem", "olcut", alt.Tooltip("deger:Q", format=".3f")])
-        yazi = ch.mark_text(dy=-8, color="#111827", fontSize=13).encode(text=alt.Text("deger:Q", format=".2f"))
+        yazi = ch.mark_text(dy=-8, color="#111827", fontSize=16).encode(text=alt.Text("deger:Q", format=".2f"))
         st.altair_chart(_grafik(ch + yazi, 300), use_container_width=True)
 
     _baslik("Önerim: katmanlı (Lambda) mimari", "İki hat birlikte çalışır, sonuçlar SOC ekranında birleşir", ikinci=True)
