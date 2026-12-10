@@ -1,0 +1,7 @@
+tablo,satir_spark,satir_pandas,eslesen_satir,karsilastirilan,en_buyuk_fark
+top10_ip,10,10,10,"baglanti, saldiri_baglantisi, farkli_hedef",0.0
+saatlik_trafik,24,24,24,"toplam, saldiri",0.0
+protokol,135,135,135,"baglanti, saldiri",0.0
+"saldiri_bayt_paket (ortalama, Spark 1 ondalik)",10,10,10,"kayit, ort_sbytes, ort_dbytes",0.0489
+"port_tarama (sayi, medyan, en buyuk)",2,2,2,"ip_dakika_sayisi, medyan, en_buyuk",0.0
+port_tarama %99 dilim (yaklasik vs kesin),2,2,2,p99,0.05
