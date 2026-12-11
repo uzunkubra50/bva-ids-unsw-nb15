@@ -1,0 +1,13 @@
+sutun,tur,nasil,kanit,modelde
+stime_ts,zaman,"timestamp_seconds(stime), UTC",Kayıt yalnız 3 takvim gününde: 22.01.2015 (989.266); 23.01.2015 (33.930); 18.02.2015 (1.036.218).,hayır · zaman bilgisi
+ltime_ts,zaman,"timestamp_seconds(ltime), UTC",stime_ts ile aynı mantık; bağlantının bitiş zamanı.,hayır · zaman bilgisi
+dakika,zaman,"date_trunc('minute', stime_ts)",Veride 1.441 farklı dakika var; pencere sayımının anahtarı (srcip + dakika).,hayır · gruplama anahtarı
+saat,zaman,"hour(stime_ts), UTC","Saldırı kaydı yalnız saat 0–13 arasında; saat 14–23 arası 798.985 satırın hiçbiri saldırı değil. Davranışı değil, kayıt zamanlamasını yansıtıyor.",hayır · kayıt zamanını ezberletir
+byte_orani,satır bazlı,sbytes / (dbytes + 1),"Ortalama: Normal 8,7, saldırı türleri 89,3–738,5; 9 türün 9'u Normal'in üstünde, en yüksek Backdoors. Ortanca: Normal 0,8, Backdoors 200,0.",evet
+paket_basi_byte,satır bazlı,"(sbytes + dbytes) / max(spkts + dpkts, 1)","Ortalama: Normal 254,1, saldırı türleri 74,0–330,4; 9 türün 2'si Normal'in üstünde, en yüksek Exploits. Ortanca: Normal 161,0, Exploits 163,7.",evet
+port_sinifi,satır bazlı,"dsport: ≤1023 well_known, ≤49151 registered, üstü dynamic, -1 yok","Saldırı oranı: well_known %8,96, registered %0,89, dynamic %0,76. Saldırıların %90,9'u well_known portlara gidiyor.",evet
+iyi_bilinen_port,satır bazlı,"dsport 0–1023 ise 1, değilse 0","1 ise saldırı oranı %8,96, 0 ise %0,87.",evet
+src_baglanti_1dk,pencere,aynı srcip'in aynı dakikadaki bağlantı sayısı,"Ortalama: Normal 135,5, saldırı türleri 46,4–462,8; 9 türün 3'ü Normal'in üstünde, en yüksek Analysis. Ortanca: Normal 133,0, Analysis 469,0.",evet
+src_farkli_hedef_1dk,pencere,aynı srcip'in aynı dakikada bağlandığı farklı dstip sayısı,"Ortalama: Normal 9,8, saldırı türleri 7,8–8,2; 9 türün 0'ı Normal'in üstünde, en yüksek Backdoors. Ortanca: Normal 10,0, Backdoors 8,0.",evet
+src_farkli_port_1dk,pencere,aynı srcip'in aynı dakikada gittiği farklı dsport sayısı,"Ortalama: Normal 58,1, saldırı türleri 8,7–9,8; 9 türün 0'ı Normal'in üstünde, en yüksek Shellcode. Ortanca: Normal 59,0, Shellcode 9,0. Port taraması beklentisinin tersi.",evet
+kaynak_dosya,takip,satırın geldiği ham CSV (1–4),"Saldırı oranı dosyaya göre %2,23 · %3,27 · %8,27 · %8,23. Özellik değil, izleme için.",hayır · dosya sırası zamanla ilişkili
