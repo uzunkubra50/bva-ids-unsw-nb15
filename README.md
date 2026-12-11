@@ -87,12 +87,25 @@ Değerler `notebooks/02_spark_analiz.ipynb` çalıştırılarak üretildi (Windo
 | Doğrulama | 6 Spark sonucu pandas ile yeniden hesaplandı: sayımlarda fark 0; yalnız `percentile_approx` %99 dilimi 32 (pandas 31,95) | `fetih_spark_pandas_dogrulama.csv` |
 
 ### 3. Ali Hüseyinoğlu — Makine Öğrenmesi (`03_model.ipynb`)
-- [ ] Ortak `requirements.txt` dosyasını oluşturmak ve metrik hesaplama fonksiyonlarının iskeletini erken aşamada hazırlamak.
-- [ ] Saldırı/normal sınıflandırma modeli geliştirmek (Spark ML ve/veya scikit-learn).
-- [ ] Sınıf dengesizliği nedeniyle yalnızca accuracy yerine **Precision, Recall, F1-Score** ve **Confusion Matrix** metriklerini raporlamak.
-- [ ] **Eğitim süresi vs. veri boyutu (100k / 1M / 5M)** grafiğini çıkarmak.
-- [ ] **Spark ML vs. scikit-learn** performans (süre, bellek) karşılaştırması yapmak.
-- [ ] Özellik önemliliklerini ve modelin nerede hata yaptığını yorumlamak.
+- [x] Ortak `requirements.txt` dosyasını oluşturmak ve metrik hesaplama fonksiyonlarının iskeletini erken aşamada hazırlamak.
+- [x] Saldırı/normal sınıflandırma modeli geliştirmek (Spark ML ve/veya scikit-learn).
+- [x] Sınıf dengesizliği nedeniyle yalnızca accuracy yerine **Precision, Recall, F1-Score** ve **Confusion Matrix** metriklerini raporlamak.
+- [x] **Eğitim süresi vs. veri boyutu (100k / 1M / 5M)** grafiğini çıkarmak.
+- [x] **Spark ML vs. scikit-learn** performans (süre, bellek) karşılaştırması yapmak.
+- [x] Özellik önemliliklerini ve modelin nerede hata yaptığını yorumlamak.
+
+#### Ali — Ölçülen Sonuçlar
+
+Değerler `notebooks/03_model.ipynb` çalıştırılarak üretildi (macOS Apple Silicon, 10 çekirdek, 24 GB RAM, `SEED = 42`); kaynak dosyalar `docs/results/*.csv`.
+
+| Konu | Sonuç | Kaynak |
+| :--- | :--- | :--- |
+| Accuracy tuzağı | Dummy (hep Normal) **%95,13** Accuracy, **0,000** Recall/F1; sınıf dengesizliği için `class_weight="balanced"` ve Spark `weightCol` (~10×) kullanıldı | `model_karsilastirma.csv` |
+| En iyi modeller (1M gerçek) | `HistGradientBoosting`: F1 **0,8772**, Recall **%99,93**, PR-AUC **0,9892** (251k kayıt/sn); `Spark GBTClassifier`: F1 **0,8715**, Recall **%99,96**, PR-AUC **0,9818** (**523k kayıt/sn**) | `model_karsilastirma.csv` |
+| Karar eşiği (0,50 → 0,90) | Eşik `0,90`'da F1 **0,9358**, Precision **%90,8**, yanlış alarm (FP) **%65 azaldı** (`2.718 → 951`), Recall **%96,5** | `esik_analizi.csv` |
+| Ölçekleme & Spark vs. sklearn | `100k`: sklearn **3,6–4,2×** hızlı (JVM/DAG maliyeti); `5M_SENTETIK`: Spark ML eğitimde LR **10,8×** (`5,4` vs. `58,7 sn`), RF **1,55×** (`24,8` vs. `38,3 sn`) öne geçti | `spark_vs_sklearn_olcek.csv` |
+| Özellik önemliliği & Ablasyon | İlk 10 özelliğin 4'ü Kübra'nın üretimi (toplam pay **%26,5**); ablasyonda PR-AUC `0,9869 → 0,9892` ve **-55 FP** | `ozellik_onemlileri.csv`, `ablasyon_ozellik.csv` |
+| Hata analizi (`attack_cat`) | 9 saldırının 7'sinde **%100** yakalama, toplam **7 FN** (`5 Fuzzers`, `2 Exploits`); `2.718` FP'nin nedeni `sttl = 231` / `byte_orani = 159` ile saldırı profiliyle örtüşen normal kayıtlar | `hata_analizi_sinif.csv`, `hata_profil_ortalamalar.csv` |
 
 ### 4. Burhan Taş — Mimari ve Performans (`04_mimari_performans.ipynb` + `docs/`)
 - [ ] **Batch vs. Streaming** mimarisini kurmak: Docker Compose ile **Apache Kafka + Spark Structured Streaming**.
