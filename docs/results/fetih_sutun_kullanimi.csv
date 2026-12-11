@@ -1,0 +1,12 @@
+turetilen_sutun,nasil_uretildi,bu_defterde_kullanildigi_yer
+stime_ts,stime (Unix saniye) -> zaman damgasi,"4. kayit oturumlari, 7.3 F.window 5 dk pencere"
+ltime_ts,ltime (Unix saniye) -> zaman damgasi,-
+dakika,stime_ts dakikaya yuvarlanmis,"7.1 port tarama: (srcip, dakika) gruplari"
+saat,"stime_ts'nin saati (0-23, UTC)",4. saatlik trafik (groupBy saat)
+byte_orani,sbytes / (dbytes + 1),-
+paket_basi_byte,toplam bayt / toplam paket,-
+port_sinifi,dsport: well_known / registered / dynamic,-
+iyi_bilinen_port,dsport 0-1023 ise 1,-
+src_farkli_port_1dk,IP'nin 1 dk'da baglandigi farkli port,-
+src_farkli_hedef_1dk,IP'nin 1 dk'da baglandigi farkli hedef IP,-
+src_baglanti_1dk,IP'nin 1 dk'daki baglanti sayisi,-

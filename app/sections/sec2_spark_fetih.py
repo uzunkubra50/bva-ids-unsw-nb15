@@ -6,6 +6,7 @@ Canli denemeler hiz icin pyarrow/pandas ile ayni hesabi yapar; asil hesap defter
 Konusma notlari bilerek ekranda yok (calisma kagidinda).
 """
 from pathlib import Path
+import html
 import json
 import time
 
@@ -94,9 +95,13 @@ def _tr(n):
     return f"{int(n):,}".replace(",", ".")
 
 
+def _virgul(x, basamak=1):
+    return f"{float(x):.{basamak}f}".replace(".", ",")
+
+
 def _ders(metin, tip="ok"):
-    """Adimin tek cumlelik dersi; tip='warn' yanilgi uyarisi icin."""
-    etiket = "Ders" if tip == "ok" else "Dikkat"
+    """Adimin olculmus bulgusu; tip='warn' yanilgi uyarisi icin."""
+    etiket = "Bulgu" if tip == "ok" else "Dikkat"
     st.markdown(f'<div class="f-ders {tip}"><span class="f-etiket">{etiket}</span><div>{metin}</div></div>',
                 unsafe_allow_html=True)
 
@@ -198,8 +203,23 @@ def adim_gorev(res: Path):
     with c[0]: _kart("Analiz edilen kayıt", "2.059.414", "temiz + özellikli (61 sütun)")
     with c[1]: _kart("Ölçülen Spark işi", str(len(ol)) if ol is not None else "—", "her birinin süresi kaydedildi")
     with c[2]: _kart("Ölçek deneyi", "3 set", "100k · 1M · 5M")
-    with c[3]: _kart("Ana bulgu", "5", "her adımın sonunda bir ders")
+    with c[3]: _kart("Kübra'nın sütunlarından", "3 / 11", "saat · dakika · stime_ts", "b")
     st.write("")
+    st.markdown("#### Veri: 61 sütun")
+    st.markdown(
+        '<div class="f-flow">'
+        '<div class="f-node"><b>49 · ham UNSW-NB15</b>IP, port, protokol, bayt, paket, süre, etiket</div><div class="f-arr">+</div>'
+        '<div class="f-node done"><b>11 · Kübra türetti</b>zaman, 1 dk sayaçlar, bayt oranı, port sınıfı</div><div class="f-arr">+</div>'
+        '<div class="f-node"><b>1 · kaynak_dosya</b>satırın geldiği CSV</div>'
+        '</div>', unsafe_allow_html=True)
+    sk = _csv(res / "fetih_sutun_kullanimi.csv")
+    if sk is not None:
+        kullanilan = sk[sk["bu_defterde_kullanildigi_yer"] != "-"]
+        _sozluk("Türetilmiş sütunlardan Spark analizinde kullandıklarım",
+                [(r.turetilen_sutun, r.bu_defterde_kullanildigi_yer) for r in kullanilan.itertuples()])
+    _ders("Ham veride zaman yalnızca <code>stime</code> (Unix saniyesi, örn. 1421927414) olarak var. "
+          "<code>saat</code>, <code>dakika</code> ve <code>stime_ts</code> olmasa her sorguda saniyeyi tarihe çevirmek gerekirdi. "
+          "Kalan 8 türetilmiş sütun Ali'nin modeline girdi.")
     st.markdown("#### Analiz akışı")
     st.markdown(
         '<div class="f-flow">'
@@ -213,10 +233,9 @@ def adim_gorev(res: Path):
         '<div class="f-flow">'
         '<div class="f-node done"><b>Kübra</b>temiz Parquet</div><div class="f-arr">➜</div>'
         '<div class="f-node hot"><b>Fetih · Spark</b>groupBy, Window, F.window</div><div class="f-arr">➜</div>'
-        '<div class="f-node"><b>Ali</b>ayırt edici işaretler</div><div class="f-arr">·</div>'
-        '<div class="f-node"><b>Burhan</b>5 dk pencere → streaming</div>'
+        '<div class="f-node"><b>Ali</b>makine öğrenmesi modeli</div><div class="f-arr">·</div>'
+        '<div class="f-node"><b>Burhan</b>streaming, 1 dk pencere</div>'
         '</div>', unsafe_allow_html=True)
-    _ders("Her analizde kalıp aynı: <b>tek Spark sorgusu → grafik → tek cümle ders</b>.")
 
 
 def adim_spark(res: Path, proje: Path):
@@ -227,7 +246,7 @@ def adim_spark(res: Path, proje: Path):
         '<div class="f-node lazy"><b>1 · Kod</b>groupBy, agg</div><div class="f-arr">➜</div>'
         '<div class="f-node lazy"><b>2 · Plan</b>gereksiz sütun atılır</div><div class="f-arr">➜</div>'
         '<div class="f-node"><b>3 · Aksiyon</b>toPandas() / count()</div><div class="f-arr">➜</div>'
-        '<div class="f-node"><b>4 · Bölümler</b>17 parça, 16 çekirdek</div><div class="f-arr">➜</div>'
+        '<div class="f-node"><b>4 · Bölümler</b>17 parça, 8 çekirdek</div><div class="f-arr">➜</div>'
         '<div class="f-node"><b>5 · Kısmi toplam</b>her bölümde</div><div class="f-arr">➜</div>'
         '<div class="f-node hot"><b>6 · Shuffle</b>en pahalı adım</div><div class="f-arr">➜</div>'
         '<div class="f-node done"><b>7 · Sonuç</b>küçük tablo</div>'
@@ -249,7 +268,8 @@ def adim_spark(res: Path, proje: Path):
         okunan = next((s for s in satirlar if "ReadSchema" in s), "")
         st.code(plan, language=None)
         if okunan:
-            _ders(f'Plandaki <b>ReadSchema</b> satırı: <code>{okunan.split("ReadSchema:")[-1].strip()}</code>. '
+            sema = html.escape(okunan.split("ReadSchema:")[-1].strip())
+            _ders(f'Plandaki <b>ReadSchema</b> satırı: <code>{sema}</code>. '
                   "61 sütundan yalnızca 2'si okundu (column pruning).")
     else:
         _yok("explain() çıktısı")
@@ -285,7 +305,9 @@ def adim_kim(res: Path, proje: Path):
         tooltip=["srcip", alt.Tooltip("baglanti:Q", format=","), "saldiri_%"],
     ).properties(height=380)
     st.altair_chart(g, use_container_width=True)
-    _ders("<b>Hacim ≠ tehdit.</b> Saldırganlar hacim sıralamasında görünmüyor; tespit orana ve davranışa bakmalı.")
+    _ders("En çok bağlantı kuran 10 IP'nin saldırı oranı <b>%0</b>. "
+          f"<b>{_tr(sal.saldiri_baglantisi.sum()) if sal is not None else '99.643'}</b> saldırı bağlantısının tamamı "
+          f"<b>{saldirgan.alt_ag}</b> ağındaki {int(saldirgan.ip_sayisi)} IP'den geliyor.")
     st.write("")
     st.markdown("#### Canlı: hesabı şimdi yap")
     yol = proje / "data" / "parquet" / "unsw_nb15_features"
@@ -312,7 +334,7 @@ top10 = ip_ozet.limit(10).toPandas()
 
 
 def adim_zaman(res: Path, proje: Path):
-    _baslik("Saldırıların saati yok: fark verinin nasıl toplandığından geliyor",
+    _baslik("Saatlik fark saatten değil, kayıt düzeninden geliyor",
             "groupBy(saat) ve groupBy(gün) · saatlik trafik ve kayıt oturumları", ikinci=True)
     s = _csv(res / "fetih_saatlik_trafik.csv")
     o = _csv(res / "fetih_kayit_oturumlari.csv")
@@ -340,7 +362,9 @@ def adim_zaman(res: Path, proje: Path):
                         legend=alt.Legend(title=None, orient="top", labelFontSize=13)),
         tooltip=["saat", "tür", alt.Tooltip("bağlantı:Q", format=",")],
     ).properties(height=320), use_container_width=True)
-    _ders("<b>Örnekleme yanlılığı.</b> \"Saldırılar sabah olur\" demek yanlış; önce verinin hangi zamanı kapsadığına bakılmalı.", "warn")
+    _ders("Veri iki ayrı günde kaydedildi. 14–23 saatleri yalnızca saldırı oranı <b>%1,4</b> olan 22 Ocak oturumunda var, "
+          "saldırı oranı <b>%8,2</b> olan 18 Şubat oturumu 00–12 saatlerini kapsıyor. "
+          "Bu yüzden grafikten \"saldırılar sabah olur\" sonucu çıkarılamaz (örnekleme yanlılığı).", "warn")
     _spark_kodu("""
 saatlik = df.groupBy("saat").agg(F.count("*").alias("toplam"), F.sum("label").alias("saldiri"))
 oturum  = df.groupBy(F.to_date("stime_ts").alias("gun")).agg(
@@ -390,8 +414,10 @@ def adim_nasil(res: Path):
         ("any", "belirli bir uygulamaya ait değil"),
     ])
     tcpudp = f"{100 * p[p.proto.isin(['tcp', 'udp'])].baglanti.sum() / p.baglanti.sum():.1f}".replace(".", ",")
-    _ders(f"TCP + UDP trafiğin <b>%{tcpudp}</b>'i. Aynı sayıda bağlantıyla sırayla denenen nadir protokoller "
-          "<b>protokol taramasının izi</b>: TCP / UDP / ARP / OSPF dışında protokol görürsen alarm ver.")
+    normal_proto = p[p.normal > 0].proto.tolist()
+    _ders(f"TCP + UDP trafiğin <b>%{tcpudp}</b>'i. Normal trafik yalnızca <b>{len(normal_proto)}</b> protokolde görülüyor "
+          f"({', '.join(normal_proto)}). Kalan <b>{len(tam)}</b> protokolün hepsi saldırı ve {esit} tanesinde bağlantı sayısı "
+          f"tam {int(tam.baglanti.mode().iloc[0])}: bir araç protokolleri sırayla yokluyor (protokol taraması).")
     _spark_kodu("""
 protokol   = df.groupBy("proto").agg(F.count("*").alias("baglanti"), F.sum("label").alias("saldiri"))
 bayt_paket = df.groupBy("attack_cat").agg(*[F.avg(c) for c in ["sbytes", "dbytes", "spkts", "dpkts", "dur"]])
@@ -409,9 +435,9 @@ def adim_port(res: Path, proje: Path):
     n = d.set_index("grup")
     nm, sl = n.loc["normal dakika"], n.loc["saldiri iceren dakika"]
     c = st.columns(4)
-    with c[0]: _kart("Medyan · normal", f"{int(nm.medyan)} port/dk", "çok servis kullanıyor", "g")
-    with c[1]: _kart("Medyan · saldırgan", f"{int(sl.medyan)} port/dk", "çoğu zaman sessiz", "r")
-    with c[2]: _kart("En büyük · normal", f"{int(nm.en_buyuk)}", "hiç aşılmıyor", "g")
+    with c[0]: _kart("Medyan · normal", f"{int(nm.medyan)} port/dk", f"{_tr(nm.ip_dakika_sayisi)} IP-dakika", "g")
+    with c[1]: _kart("Medyan · saldırgan", f"{int(sl.medyan)} port/dk", f"{_tr(sl.ip_dakika_sayisi)} IP-dakika", "r")
+    with c[2]: _kart("En büyük · normal", f"{int(nm.en_buyuk)}", "normal trafikteki en yüksek değer", "g")
     with c[3]: _kart("En büyük · saldırgan", f"{int(sl.en_buyuk)}", f"{t.iloc[0].srcip} · {t.iloc[0].dakika[5:]}" if t is not None else "", "r")
     st.write("")
     c1, c2 = st.columns([1, 1.15])
@@ -431,8 +457,10 @@ def adim_port(res: Path, proje: Path):
         ("111", "RPC · sunucuda hangi servisler çalışıyor"),
         ("0", "port yok: unas, ospf, sctp gibi protokoller, yani protokol taraması"),
     ])
-    _ders("<b>Ortalama gizler, tepe ele verir.</b> Saldırgan çoğu zaman sessiz; tarama anında dakikada yüzlerce porta dokunuyor. "
-          "Saldırının en çok vurduğu 53 ve 80, normal trafiğin de en yoğun portları.")
+    _ders(f"Medyanda normal daha yüksek ({int(nm.medyan)}'e karşı {int(sl.medyan)}): normal dakikalar trafik üreticisinin "
+          "istemcilerinden (59.166.0.x) geliyor ve bu makineler dakikada ~111 bağlantı açıyor. "
+          f"En büyük değerde tablo dönüyor: normal en fazla <b>{int(nm.en_buyuk)}</b>, saldırgan <b>{int(sl.en_buyuk)}</b> (port taraması). "
+          "105 eşiği bu veriye özgü; başka bir ağda o ağın normal trafiğine göre yeniden belirlenir.")
     st.markdown("#### Canlı: eşik kuralını dene")
     yol = proje / "data" / "parquet" / "unsw_nb15_features"
     esik = st.slider("Alarm eşiği (bir IP 1 dakikada kaç farklı porta dokunursa?)", 20, 200, 105, 5, key="f_esik")
@@ -492,8 +520,9 @@ def adim_dos(res: Path, proje: Path):
             t["pencere_baslangic"] = pd.to_datetime(t["pencere_baslangic"]).dt.strftime("%H:%M")
             st.dataframe(t.rename(columns={"pencere_baslangic": "Saat (UTC)", "onceki_patlamadan_dk": "Öncekinden sonra (dk)"}),
                          hide_index=True, use_container_width=True)
-    _ders("<b>Saldırılar patlamalar hâlinde gelir.</b> Aynı pencere hesabı Burhan'ın streaming sisteminde canlı çalışırsa "
-          "patlama anında alarm üretir.")
+    _ders(f"18 Şubat'ta DoS medyanı 5 dakikada <b>{pv['DoS'].median():.0f}</b> bağlantı; {len(pt) if pt is not None else 6} pencerede "
+          "150'yi aşıyor ve bu pencereler ~120 dakika arayla geliyor. Exploits ve Generic aynı pencerelerde artıyor: "
+          "trafik üreticisi aynı saldırı senaryosunu 2 saatte bir tekrar oynatıyor.")
     _spark_kodu("""
 (df.filter(F.col("attack_cat").isin("DoS", "Exploits", "Generic")
            & (F.to_date("stime_ts") == "2015-02-18"))
@@ -502,12 +531,13 @@ def adim_dos(res: Path, proje: Path):
 
 
 def adim_olcek(res: Path, proje: Path):
-    _baslik("Veri 50 kat büyüdü, sorgu süresi 2 kat arttı",
-            "Aynı 4 sorgu · 100k / 1M / 5M · 1 ısınma + 3 ölçüm, medyan · önbelleksiz okuma")
     o = _csv(res / "fetih_olcek_sureleri.csv")
     if o is None:
         return _yok("fetih_olcek_sureleri.csv")
     k = o[o.sorgu == "top10_ip"].set_index("set")
+    kat = k.iloc[-1].medyan_sn / k.iloc[0].medyan_sn
+    _baslik(f"Veri 50 kat büyüdü, sorgu süresi {_virgul(kat)} kat arttı",
+            "Aynı 4 sorgu · 100k / 1M / 5M · 1 ısınma + 3 ölçüm, medyan · önbelleksiz okuma · 8 çekirdek")
     c = st.columns(4)
     for i, (ad, r) in enumerate(k.iterrows()):
         with c[i]: _kart(f"Top 10 IP · {ad}", f"{r.medyan_sn:.2f} sn", f"{_tr(r.satir)} satır", "g" if i < 2 else "b")
@@ -522,8 +552,12 @@ def adim_olcek(res: Path, proje: Path):
         color=alt.Color("sorgu:N", legend=alt.Legend(title=None, orient="top", labelFontSize=13)),
         tooltip=["set", "sorgu", "medyan_sn"],
     ).properties(height=320), use_container_width=True)
-    _ders("<b>Sabit maliyet.</b> Küçük veride sürenin çoğu plan kurma, görev dağıtma ve dosya açma; "
-          "Spark'ın gücü veri büyüdükçe çıkıyor.")
+    t_kucuk = k.iloc[0].satir / k.iloc[0].medyan_sn / 1e6
+    t_buyuk = k.iloc[-1].satir / k.iloc[-1].medyan_sn / 1e6
+    _ders(f"100k'da {_virgul(k.iloc[0].medyan_sn, 2)} sn'nin çoğu veri miktarından bağımsız sabit maliyet: plan kurma, görevleri "
+          "çekirdeklere dağıtma, dosya açma. Bu yüzden saniyede işlenen kayıt veri büyüdükçe artıyor: "
+          f"100k'da {_virgul(t_kucuk, 2)}, 5M'de {_virgul(t_buyuk, 1)} milyon kayıt/sn. Defteri 4 kez çalıştırdım: "
+          "süre artışı her seferinde 1,4–2,1 kat arasında kaldı. 5M setinin 2,94 milyon satırı sentetik.")
     st.markdown("#### Canlı: bir set seç, top 10 IP'yi şimdi hesapla")
     yollar = {"100k": "unsw_100k", "1M": "unsw_1m", "5M (sentetik)": "unsw_5m_SENTETIK"}
     secim = st.radio("Set", list(yollar), horizontal=True, label_visibility="collapsed", key="f_set")
@@ -539,22 +573,47 @@ def adim_olcek(res: Path, proje: Path):
 
 
 def adim_sonuc(res: Path):
+    o = _csv(res / "fetih_olcek_sureleri.csv")
+    en_uzun = f"{_virgul(o[o.satir == o.satir.max()].medyan_sn.max(), 1)} sn" if o is not None else "—"
     _baslik("Hız mı, doğruluk mu? İkisi farklı katmanlarda gerekli",
-            "Araştırma sorusu · benim göstergelerim 5 M kayıtta bile 1 saniyenin altında hesaplanıyor", ikinci=True)
+            f"Araştırma sorusu · benim 4 sorgum 5 M kayıtta en fazla {en_uzun} sürüyor", ikinci=True)
     c = st.columns(5)
     with c[0]: _kart("Kim?", "4 IP", "hacim ≠ tehdit", "r")
     with c[1]: _kart("Ne zaman?", "2 oturum", "örnekleme yanlılığı")
     with c[2]: _kart("Nasıl?", "126 / 135", "nadir protokol = tarama", "r")
     with c[3]: _kart("Örüntü", "197 · 120 dk", "tepe port · DoS döngüsü", "r")
-    with c[4]: _kart("Ölçek", "50× → 2×", "veri → süre", "g")
+    kat = "2"
+    if o is not None:
+        k = o[o.sorgu == "top10_ip"]
+        kat = _virgul(k.medyan_sn.iloc[-1] / k.medyan_sn.iloc[0])
+    with c[4]: _kart("Ölçek", f"50× → {kat}×", "veri → süre", "g")
     st.write("")
+    kural = _csv(res / "burhan_kural_dogrulugu.csv")
+    model = _csv(res / "model_karsilastirma.csv")
+    kural_rec = f"%{100 * kural.recall.iloc[0]:.0f}" if kural is not None else "—"
+    model_rec = "—"
+    if model is not None:
+        en_iyi = model.loc[model.f1.idxmax()]
+        model_rec = f"%{_virgul(100 * en_iyi.recall)}"
     st.markdown(
         '<div class="f-flow">'
-        '<div class="f-node done"><b>1 · Hızlı göstergeler</b>nadir protokol, port tepe, 5 dk sayım<br>&lt; 1 sn</div><div class="f-arr">➜</div>'
-        '<div class="f-node hot"><b>2 · İlk alarm</b>gerçek zamanlı (Burhan)</div><div class="f-arr">➜</div>'
-        '<div class="f-node"><b>3 · Model doğrular</b>daha yavaş, daha doğru (Ali)</div>'
+        f'<div class="f-node done"><b>1 · Spark göstergeleri</b>nadir protokol, port tepe, 5 dk sayım<br>5M kayıtta ≤ {en_uzun}</div><div class="f-arr">➜</div>'
+        f'<div class="f-node hot"><b>2 · Kural (Burhan)</b>1 dk pencere, streaming<br>yakalama oranı {kural_rec}</div><div class="f-arr">➜</div>'
+        f'<div class="f-node"><b>3 · Model (Ali)</b>eğitimli sınıflandırıcı<br>yakalama oranı {model_rec}</div>'
         '</div>', unsafe_allow_html=True)
-    _ders("<b>Cevabım:</b> hızlı istatistiksel göstergeler ilk alarmı verir, makine öğrenmesi modeli arkadan doğrular.")
+    _ders("Benim göstergelerim ve Burhan'ın kuralı yalnızca taramayı ve patlamayı yakalıyor; Exploits ve Generic gibi "
+          "dar hedefli saldırılarda port ya da bağlantı sayısı normal görünüyor. Saldırıların neredeyse hepsini "
+          "Ali'nin modeli yakalıyor. Hızlı göstergeler ilk uyarıyı, model asıl sınıflandırmayı yapıyor.")
+    dg = _csv(res / "fetih_spark_pandas_dogrulama.csv")
+    if dg is not None:
+        st.markdown("#### Doğrulama: Spark ve pandas aynı sonucu veriyor mu?")
+        st.dataframe(dg.rename(columns={"tablo": "Tablo", "satir_spark": "Satır (Spark)", "satir_pandas": "Satır (pandas)",
+                                        "eslesen_satir": "Eşleşen", "karsilastirilan": "Karşılaştırılan sütunlar",
+                                        "en_buyuk_fark": "En büyük fark"}),
+                     hide_index=True, use_container_width=True)
+        _ders("Sayımlarda fark 0. Ortalamalardaki küçük fark Spark tablosunun 1 ondalığa yuvarlanmasından. "
+              "%99 dilimde Spark 32, pandas 31,95 veriyor: <code>percentile_approx</code> verideki gerçek bir değeri seçiyor, "
+              "pandas iki değer arasında ara değer hesaplıyor. Arayüzdeki canlı denemeler bu yüzden defterle aynı sayıyı gösteriyor.")
 
 
 # ---------------------------------------------------------------- giris
