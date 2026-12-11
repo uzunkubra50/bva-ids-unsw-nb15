@@ -176,6 +176,36 @@ def adim_modeller(res: Path, fig: Path):
     if mk is None:
         return _yok("docs/results/model_karsilastirma.csv")
 
+    m1, m2 = st.columns(2)
+    with m1:
+        st.markdown(
+            '<div class="bva-card">'
+            '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">'
+            '<span style="font-weight:700;color:#111827;">Spark ML (Dağıtık Pipeline)</span>'
+            '<span class="pill pill-green">3 Model · weightCol</span></div>'
+            '<div style="font-size:.86rem;color:#374151;line-height:1.55;">'
+            '• <b>Spark LogisticRegression</b> — en hızlı doğrusal baz model<br>'
+            '• <b>Spark RandomForestClassifier</b> — 50 paralel karar ağacı<br>'
+            '• <b>Spark GBTClassifier</b> — 30 sıralı hata-düzeltici ağaç<br>'
+            '<span style="color:#6B7280;font-size:.80rem;">Ön işleme: StringIndexer → OneHotEncoder → VectorAssembler</span>'
+            '</div></div>',
+            unsafe_allow_html=True,
+        )
+    with m2:
+        st.markdown(
+            '<div class="bva-card">'
+            '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">'
+            '<span style="font-weight:700;color:#111827;">scikit-learn (Tek Makine Pipeline)</span>'
+            '<span class="pill pill-amber">3 Model · class_weight="balanced"</span></div>'
+            '<div style="font-size:.86rem;color:#374151;line-height:1.55;">'
+            '• <b>LogisticRegression</b> — StandardScaler + OneHotEncoder ile doğrusal model<br>'
+            '• <b>RandomForestClassifier</b> — 60 paralel karar ağacı (OrdinalEncoder)<br>'
+            '• <b>HistGradientBoostingClassifier</b> — 120 histogram tabanlı sıralı ağaç<br>'
+            '<span style="color:#6B7280;font-size:.80rem;">Referans: Baseline Dummy (Hep Normal → %95,13 Accuracy, 0 F1)</span>'
+            '</div></div>',
+            unsafe_allow_html=True,
+        )
+
     uzun = mk.melt(
         id_vars=["motor", "model"],
         value_vars=["accuracy", "precision", "recall", "f1"],
@@ -188,7 +218,11 @@ def adim_modeller(res: Path, fig: Path):
         alt.Chart(uzun)
         .mark_bar(cornerRadiusTopLeft=3, cornerRadiusTopRight=3)
         .encode(
-            x=alt.X("etiket:N", title=None, axis=alt.Axis(labelAngle=-20, labelFontSize=12)),
+            x=alt.X(
+                "etiket:N",
+                title=None,
+                axis=alt.Axis(labelAngle=-25, labelFontSize=11.5, labelLimit=0, labelOverlap=False),
+            ),
             xOffset="metrik:N",
             y=alt.Y("skor:Q", title="Skor", scale=alt.Scale(domain=[0, 1.05])),
             color=alt.Color(
@@ -201,7 +235,7 @@ def adim_modeller(res: Path, fig: Path):
             ),
             tooltip=["motor", "model", "metrik", alt.Tooltip("skor:Q", format=".4f")],
         )
-        .properties(height=360)
+        .properties(height=390)
     )
     st.altair_chart(chart, use_container_width=True)
 
@@ -209,12 +243,30 @@ def adim_modeller(res: Path, fig: Path):
     mod_only = mk[mk["motor"] != "Baseline"].copy()
     if not mod_only.empty:
         mod_only["etiket"] = mod_only["motor"] + " · " + mod_only["model"].str.replace("Spark ", "", regex=False)
+        # Ustte yakin duran 5 modelin etiketleri cakisip sikismasin diye dikey kaydirma
+        dy_map = {
+            "HistGradientBoosting": -14,
+            "RandomForest": 16,
+            "Spark GBTClassifier": -14,
+            "Spark RandomForest": 16,
+            "LogisticRegression": 16,
+            "Spark LogisticRegression": -14,
+        }
+        mod_only["y_lbl"] = mod_only["pr_auc"] + mod_only["model"].map(lambda m: 0.008 if dy_map.get(m, -10) < 0 else -0.012)
         sc = (
             alt.Chart(mod_only)
-            .mark_circle(size=180)
+            .mark_circle(size=200, opacity=0.9)
             .encode(
-                x=alt.X("throughput_kayit_sn:Q", title="Tahmin Hızı — Throughput (kayıt / saniye)"),
-                y=alt.Y("pr_auc:Q", title="PR-AUC (Dengesiz Veri Başarımı)", scale=alt.Scale(domain=[0.82, 1.005])),
+                x=alt.X(
+                    "throughput_kayit_sn:Q",
+                    title="Tahmin Hızı — Throughput (kayıt / saniye)",
+                    scale=alt.Scale(domain=[200000, 760000]),
+                ),
+                y=alt.Y(
+                    "pr_auc:Q",
+                    title="PR-AUC (Dengesiz Veri Başarımı)",
+                    scale=alt.Scale(domain=[0.81, 1.015]),
+                ),
                 color=alt.Color(
                     "motor:N",
                     scale=alt.Scale(domain=["Spark ML", "scikit-learn"], range=[YESIL, TURUNCU]),
@@ -228,17 +280,37 @@ def adim_modeller(res: Path, fig: Path):
                     alt.Tooltip("f1:Q", title="F1", format=".4f"),
                 ],
             )
-            .properties(height=270)
+            .properties(height=390)
         )
-        lbl = sc.mark_text(align="left", dx=10, dy=-4, fontSize=11, fontWeight="bold").encode(text="etiket:N")
+        lbl = (
+            alt.Chart(mod_only)
+            .mark_text(align="center", fontSize=11.5, fontWeight="bold")
+            .encode(
+                x=alt.X("throughput_kayit_sn:Q", scale=alt.Scale(domain=[200000, 760000])),
+                y=alt.Y("y_lbl:Q", scale=alt.Scale(domain=[0.81, 1.015])),
+                text="etiket:N",
+                color=alt.Color("motor:N", scale=alt.Scale(domain=["Spark ML", "scikit-learn"], range=[YESIL, TURUNCU]), legend=None),
+            )
+        )
         st.altair_chart(sc + lbl, use_container_width=True)
 
-    st.markdown("#### Sayısal Sonuç Tablosu")
-    goster_kol = [
-        c for c in ["motor", "model", "accuracy", "precision", "recall", "f1", "pr_auc", "roc_auc", "tp", "fp", "fn", "tn", "egitim_sn", "throughput_kayit_sn"]
-        if c in mk.columns
-    ]
-    st.dataframe(mk[goster_kol], use_container_width=True, hide_index=True)
+    st.markdown("#### Sayısal Sonuç Tablosu (1M Gerçek Veri · 200k Test)")
+    tablo_df = pd.DataFrame({
+        "Motor": mk["motor"],
+        "Model": mk["model"],
+        "Accuracy": mk["accuracy"].map(lambda v: f"%{100*v:.2f}"),
+        "Precision": mk["precision"].map(lambda v: f"%{100*v:.2f}"),
+        "Recall": mk["recall"].map(lambda v: f"%{100*v:.2f}"),
+        "F1": mk["f1"].map(lambda v: f"{v:.4f}"),
+        "PR-AUC": mk["pr_auc"].map(lambda v: f"{v:.4f}"),
+        "ROC-AUC": mk["roc_auc"].map(lambda v: f"{v:.4f}"),
+        "TP": mk["tp"].map(lambda v: f"{int(v):,}".replace(",", ".")),
+        "FP": mk["fp"].map(lambda v: f"{int(v):,}".replace(",", ".")),
+        "FN": mk["fn"].map(lambda v: f"{int(v):,}".replace(",", ".")),
+        "Eğitim (sn)": mk["egitim_sn"].map(lambda v: f"{v:.1f}"),
+        "Hız (kayıt/sn)": mk["throughput_kayit_sn"].map(lambda v: "—" if pd.isna(v) else f"{int(round(v)):,}".replace(",", ".")),
+    })
+    st.table(tablo_df)
 
     cm_png = fig / "confusion_matrix.png"
     if cm_png.exists():
@@ -422,7 +494,7 @@ def adim_spark_vs_sk(res: Path):
         'yazılım mimarisinden gelir. <code>100k</code>\'da JVM başlangıç ve DAG planlama maliyeti nedeniyle scikit-learn 4x hızlıdır; '
         'ancak <code>5M</code> ölçeğinde <b>Spark ML hem LogisticRegression\'da (fit 10,8x) hem RandomForest\'ta (fit 1,55x) öne geçer</b> '
         've tek bilgisayarda (<code>local[*]</code>) geliştirilen bu Spark ML kodu tek satır değişmeden çok düğümlü kümeye '
-        '(cluster) ve Kafka Structured Streaming hattına taşınabilir.</div>',
+        '(cluster) ve Spark Structured Streaming hattına taşınabilir.</div>',
         unsafe_allow_html=True,
     )
 
