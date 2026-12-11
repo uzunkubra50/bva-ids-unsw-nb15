@@ -1,0 +1,5 @@
+veri,sutun,eklenen,eklenenler
+Ham CSV (features.csv),49,0,-
+Temiz Parquet (unsw_nb15_clean),49,0,-
+Özellikli Parquet (unsw_nb15_features),61,12,"dakika, kaynak_dosya, stime_ts, ltime_ts, saat, byte_orani, paket_basi_byte, port_sinifi, iyi_bilinen_port, src_farkli_port_1dk, src_farkli_hedef_1dk, src_baglanti_1dk"
+Deney setleri 100k / 1M / 5M,62,1,is_synthetic

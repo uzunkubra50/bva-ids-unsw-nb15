@@ -39,8 +39,8 @@
 | 26 | `res_bdy_len` | `res_bdy_len` | İçerik (content) | integer | LongType | Actual uncompressed content size of the data transferred from the server's http service. |
 | 27 | `Sjit` | `sjit` | Zaman (time) | float | DoubleType | Source jitter (mSec) |
 | 28 | `Djit` | `djit` | Zaman (time) | float | DoubleType | Destination jitter (mSec) |
-| 29 | `Stime` | `stime` | Zaman (time) | timestamp | LongType (Unix epoch sn, doğrulanacak) | record start time |
-| 30 | `Ltime` | `ltime` | Zaman (time) | timestamp | LongType (Unix epoch sn, doğrulanacak) | record last time |
+| 29 | `Stime` | `stime` | Zaman (time) | timestamp | LongType (Unix epoch sn, UTC 2015) | record start time |
+| 30 | `Ltime` | `ltime` | Zaman (time) | timestamp | LongType (Unix epoch sn, UTC 2015) | record last time |
 | 31 | `Sintpkt` | `sintpkt` | Zaman (time) | float | DoubleType | Source interpacket arrival time (mSec) |
 | 32 | `Dintpkt` | `dintpkt` | Zaman (time) | float | DoubleType | Destination interpacket arrival time (mSec) |
 | 33 | `tcprtt` | `tcprtt` | Zaman (time) | float | DoubleType | TCP connection setup round-trip time, the sum of 'synack' and 'ackdat'. |
@@ -62,3 +62,32 @@
 | 49 | `Label` | `label` | Etiket | binary | IntegerType | 0 for normal and 1 for attack records |
 
 **Etiketler:** `label` = 0 (normal) / 1 (saldırı); `attack_cat` = Normal + 9 saldırı türü (Fuzzers, Analysis, Backdoors, DoS, Exploits, Generic, Reconnaissance, Shellcode, Worms).
+
+---
+
+## Sütun Sayısı Özeti ve Sonradan Eklenen Sütunlar (49 → 61 → 62)
+
+| Veri Sürümü | Klasör | Sütun Sayısı | Açıklama |
+|---|---|---:|---|
+| Ham CSV (`UNSW-NB15_1..4.csv`) | `data/raw/` | **49** | `NUSW-NB15_features.csv` içindeki orijinal alanlar (başlıksız) |
+| Temiz Parquet / CSV | `data/parquet/unsw_nb15_clean` | **49** | Tip dönüşümü ve temizlik yapılmış 2.059.414 kayıt (`kaynak_dosya` düşürüldü) |
+| Özellikli Parquet | `data/parquet/unsw_nb15_features` | **61** | 49 ham + **11 türetilmiş özellik** + **1 takip sütunu** (`kaynak_dosya`) |
+| Deney setleri (100k / 1M / 5M) | `data/samples/` | **62** | 61 sütun + **1 sentetik bayrağı** (`is_synthetic`: 0 gerçek, 1 sentetik) |
+
+### Sonradan Eklenen 13 Sütun
+
+| No | Sütun | Tür | Hesaplama | Veri Üzerindeki Ölçüm / İşlevi |
+|---:|---|---|---|---|
+| 50 | `stime_ts` | Zaman | `timestamp_seconds(stime)` (UTC) | Kayıtların 3 günde (22.01, 23.01, 18.02.2015) toplandığını doğrular |
+| 51 | `ltime_ts` | Zaman | `timestamp_seconds(ltime)` (UTC) | Akış bitiş zamanı |
+| 52 | `dakika` | Zaman | `date_trunc('minute', stime_ts)` | 1.441 farklı dakika; 1 dakikalık pencere gruplama anahtarı |
+| 53 | `saat` | Zaman | `hour(stime_ts)` (0–23 UTC) | Saatlik trafik analizi için; saldırılar yalnız 00–13 UTC'de olduğu için modele verilmez |
+| 54 | `byte_orani` | Satır bazlı | `sbytes / (dbytes + 1)` | Normal ort. 8,7; 9 saldırı türünün hepsinde yüksek (89,3–738,5) |
+| 55 | `paket_basi_byte` | Satır bazlı | `(sbytes + dbytes) / max(spkts + dpkts, 1)` | Normal ort. 254,1; Reconnaissance 74,0, Exploits 330,4 |
+| 56 | `port_sinifi` | Satır bazlı | `well_known` / `registered` / `dynamic` / `yok` | Saldırıların %90,9'u `well_known` (0–1023) portlara gider |
+| 57 | `iyi_bilinen_port` | Satır bazlı | `dsport` 0–1023 ise 1, değilse 0 | `1` iken saldırı oranı %8,96, `0` iken %0,87 |
+| 58 | `src_farkli_port_1dk` | 1 dk pencere | `countDistinct(dsport)` (`srcip, dakika`) | Bu veride Normal ort. 58,1, saldırılar 8,7–9,8 |
+| 59 | `src_farkli_hedef_1dk` | 1 dk pencere | `countDistinct(dstip)` (`srcip, dakika`) | Bu veride Normal ort. 9,8, saldırılar 7,8–8,2 |
+| 60 | `src_baglanti_1dk` | 1 dk pencere | `count(*)` (`srcip, dakika`) | Normal ort. 135,5; Analysis 462,8, Backdoors 458,7, DoS 203,3 |
+| 61 | `kaynak_dosya` | Takip | `_metadata.file_name` | Satırın geldiği ham CSV (1–4); özellik değil, izleme alanı |
+| 62 | `is_synthetic` | Takip (`samples/`) | Gerçek = 0, sentetik = 1 | Yalnız 100k / 1M / 5M deney setlerinde gerçek-sentetik ayrımı için |

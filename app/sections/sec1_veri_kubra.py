@@ -60,7 +60,7 @@ OZELLIK_TR = {
     "paket_basi_byte": ("Ortalama paket büyüklüğü", "toplam bayt / toplam paket",
                         "Alışılmadık küçük ya da büyük paketleri gösterir."),
     "src_farkli_port_1dk": ("Dakikada denenen farklı port", "aynı kaynak IP'nin 1 dakikada gittiği farklı hedef port",
-                            "Port taramasını (açık kapı aramayı) görmek için üretildi."),
+                            "Port taraması ölçüsü; bu veride Normal ort. 58,1, saldırılar 8,7–9,8."),
 }
 YOK = "henüz hesaplanmadı"
 # Vega eksen etiketlerinde Turkce binlik ayraci (1.959.771)
@@ -220,6 +220,8 @@ CSS = """
 .k-tbl td.how { color:#374151; font-size:18px; line-height:1.35; }
 .k-tbl.kal td:first-child { width:33%; }
 .k-tbl td .alt { display:block; font-size:15px; color:#6B7280; line-height:1.3; }
+.k-tbl.k-yeni th, .k-tbl.k-yeni td { font-size:16px; vertical-align:top; line-height:1.35; }
+.k-tbl td.r { color:#B42318; font-weight:800; }
 
 /* CSV satir / Parquet sutun cizimi */
 @property --k-n { syntax:"<integer>"; initial-value:0; inherits:false; }
@@ -505,6 +507,17 @@ pencere = (df.groupBy("srcip", "dakika")
                   F.count("*").alias("src_baglanti_1dk")))
 ozellik = df.join(pencere, on=["srcip", "dakika"], how="left")'''
 
+KOD_DOGRULAMA = '''# Dakika gruplu bölünme: aynı dakikanın kayıtları aynı tarafa düşer (sızıntı olmaz)
+egitim_dakika = np.random.RandomState(tohum).rand(len(uniq)) < 0.7
+tr_, te_ = egitim_dakika[inv], ~egitim_dakika[inv]
+m = HistGradientBoostingClassifier(max_iter=100, early_stopping=False, random_state=42,
+                                   categorical_features="from_dtype")
+m.fit(df.loc[tr_, HAM + SATIR + PENCERE], y[tr_])      # karşılaştırma: yalnız HAM
+
+# Spark ve pandas: aynı Parquet, aynı sorgu
+s = sdf.groupBy("attack_cat").agg(F.avg("sbytes")).toPandas()
+p = pdf.groupby("attack_cat")["sbytes"].mean()'''
+
 
 # ---------------------------------------------------------------- bicim yardimcilari
 def _n(x) -> str:
@@ -515,6 +528,27 @@ def _n(x) -> str:
 def _d(x, k: int = 1) -> str:
     """Ondalik, Turkce virgul: 2.4 -> 2,4 · 1234.5 -> 1.234,5"""
     return f"{float(x):,.{k}f}".replace(",", "_").replace(".", ",").replace("_", ".")
+
+
+def _ek3(s) -> str:
+    """Sayinin okunusuna gore 3. tekil iyelik eki: 2 -> si, 3 -> ü, 18,9 -> u, 75 -> i, 0 -> ı."""
+    tam, _, ond = re.sub(r"[^\d,]", "", str(s)).partition(",")
+    n = int((ond.rstrip("0") or tam) or 0)
+    if n == 0:
+        return "ı"
+    if n % 10:
+        return {1: "i", 2: "si", 3: "ü", 4: "ü", 5: "i", 6: "sı", 7: "si", 8: "i", 9: "u"}[n % 10]
+    if n % 100:
+        return {1: "u", 2: "si", 3: "u", 4: "ı", 5: "si", 6: "ı", 7: "i", 8: "i", 9: "ı"}[n // 10 % 10]
+    return "ü" if n % 1000 else "i"
+
+
+def _ekli(s, hal: str = "") -> str:
+    """'18,9' -> "18,9'u" · hal="i" ile belirtme: "18,9'unu". Sayi yoksa metni oldugu gibi birakir."""
+    if not re.search(r"\d", str(s)):
+        return str(s)
+    e = _ek3(s)
+    return f"{s}'{e}" + (("n" + e[-1]) if hal == "i" else "")
 
 
 def _g(x, fn, *a):
@@ -595,7 +629,9 @@ def _veriler(proje_s: str) -> dict:
     V = {"kal": oku("kalite_once_sonra.csv", index_col=0), "dag": oku("sinif_dagilimi.csv"),
          "fmt": oku("csv_vs_parquet.csv", index_col=0), "olc": oku("kubra_olcumler.csv"),
          "oz": oku("ozellik_sinif_ortalamalari.csv"), "tablo": oku("ozellik_tablosu.csv"),
-         "boy": oku("veri_boyutlari.csv"), "disk": oku("csv_vs_parquet_disk.csv")}
+         "boy": oku("veri_boyutlari.csv"), "disk": oku("csv_vs_parquet_disk.csv"),
+         "env": oku("sutun_envanteri.csv"), "yeni": oku("yeni_sutunlar.csv"),
+         "gun": oku("kayit_gunleri.csv")}
     hamlar = [raw / f"UNSW-NB15_{i}.csv" for i in range(1, 5)]
     V["ham_mb"] = sum(p.stat().st_size for p in hamlar) / 2**20 if all(p.exists() for p in hamlar) else None
     V["ham1_mb"] = hamlar[0].stat().st_size / 2**20 if hamlar[0].exists() else None
@@ -750,6 +786,7 @@ def _spark_sureleri(V):
         _olc(V, "parquet_yazma"),
         float(b["yazma_sn"].sum()) if b is not None else None,
         _olc(V, "ozellik_parquet_yazma"),
+        None,
         None,
         None,
     ]
@@ -1025,15 +1062,22 @@ def _kimlik_cizimi(proje: Path, V: dict, temiz) -> str:
                 f'<div>{deger if deger is not None else YOK}</div></div>')
 
     tarih = lambda t: pd.to_datetime(t, unit="s", utc=True).strftime("%d.%m.%Y")  # noqa: E731
-    zaman = f"{tarih(temiz['t0'])} → {tarih(temiz['t1'])}" if temiz and "t0" in temiz else None
+    gun_df = V.get("gun")
+    if gun_df is not None and not gun_df.empty:
+        zaman = f"{len(gun_df)} kayıt günü ({', '.join(gun_df['tarih'].astype(str))})"
+    else:
+        zaman = f"{tarih(temiz['t0'])} → {tarih(temiz['t1'])}" if temiz and "t0" in temiz else None
     saldiri = len(V["dag"]) - 1 if V["dag"] is not None else None
+    ek = _ek_sutun(proje, V)
+    alan_txt = (f"49 ham → {ek[0] + ek[1]} özellikli → {ek[0] + ek[1] + 1} deney seti"
+                if ek else _g(len(V["sutunlar"]) if V["sutunlar"] else None, lambda x: f"{x} sütun (başlıksız)"))
     sol = [("Veri seti", "<b>UNSW-NB15</b>"),
            ("Üreten", "UNSW Canberra · Cyber Range Lab"),
-           ("Trafik", "gerçek trafik + üretilmiş saldırı"),
-           ("Dosya", _g(V["ham_mb"], lambda x: f"4 ham CSV · {_m(x, 0)}")),
-           ("Alan", _g(len(V["sutunlar"]) if V["sutunlar"] else None, lambda x: f"{x} sütun (başlıksız)")),
+           ("Trafik", "gerçek normal trafik + laboratuvar saldırıları"),
+           ("Dosya", _g(V["ham_mb"], lambda x: f"4 ham CSV · {_m(x, 0)} (başlıksız)")),
+           ("Sütun", alan_txt),
            ("Sınıf", _g(saldiri, lambda x: f"Normal + {x} saldırı türü")),
-           ("Zaman", zaman)]
+           ("Kayıt günleri", zaman)]
     kart1 = "".join(sat(a, d, .3 + i * .2, f"k-ki{i}") for i, (a, d) in enumerate(sol))
 
     # bir satir ornegi: UNSW-NB15_1.csv'nin ilk satiri, oldugu gibi
@@ -1082,40 +1126,44 @@ def adim_problem(proje: Path, V: dict):
     sutun = len(V["sutunlar"]) if V["sutunlar"] else None
     sinif = len(V["dag"]) if V["dag"] is not None else None
     gun = (temiz["t1"] - temiz["t0"]) / 86400 if temiz and "t0" in temiz else None
-    _baslik("Milyonlarca ağ kaydında saldırıyı nasıl buluruz?")
-    _serit(("SORUN", "Ham log 4 dosyaya bölünmüş, başlıksız ve kirli. Ekip bu hâliyle kullanamıyor."),
-           ("NE YAPTIM", "Ham logu şemaladım, temizledim, Parquet'e çevirdim; 3 boyutlu deney seti ve yeni "
-                         "özellikler ürettim."))
+    ek = _ek_sutun(proje, V)
+    _baslik("UNSW-NB15 veri hazırlığı: 2.540.047 ham kayıttan temiz Parquet setlerine")
+    _serit(("SORUN", "4 ham CSV dosyasında sütun başlığı yok; 480.633 tekrar satır, 6,43 milyon boş hücre ve 14 farklı sınıf yazımı var."),
+           ("NE YAPTIM", "49 sütunluk açık şema tanımladım, veriyi temizledim (2.059.414 satır), +12 sütun ekledim (61 sütun) ve 100k / 1M / 5M Parquet setlerini ürettim (62 sütun)."))
     sol, sag = _govde()
     with sol:
-        st.markdown('<div class="k-alt">Neyi analiz ediyorum?</div>', unsafe_allow_html=True)
+        st.markdown('<div class="k-alt">Veri setinin kimliği ve tek satır yapısı</div>', unsafe_allow_html=True)
         _oynat_md("kimlik", _kimlik_cizimi(proje, V, temiz))
-        st.markdown('<div class="k-alt" style="margin-top:10px">Benim görevim: ham logu ekibin kullanabileceği '
-                    'hale getirmek</div>', unsafe_allow_html=True)
-        _oynat_md("hat1", _hat_cizimi(V, _ek_sutun(proje, V)))
-        st.markdown('<div class="k-alt" style="margin-top:10px">Ekibin geri kalanı benim çıktımla çalışıyor</div>'
+        st.markdown('<div class="k-alt" style="margin-top:10px">Veri hazırlama adımları ve üretilen çıktılar</div>', unsafe_allow_html=True)
+        _oynat_md("hat1", _hat_cizimi(V, ek))
+        st.markdown('<div class="k-alt" style="margin-top:10px">Diğer bölümlere teslim edilen veri setleri</div>'
                     '<div class="k-ekip">'
-                    '<div><b>FETİH · SPARK ANALİZİ</b>Özellikli tam veri (Parquet)</div>'
-                    '<div><b>ALİ · MAKİNE ÖĞRENMESİ</b>100k · 1M · 5M deney setleri</div>'
-                    '<div><b>BURHAN · MİMARİ</b>Aynı veri CSV ve Parquet + ölçümler</div>'
+                    '<div><b>FETİH · SPARK ANALİZİ</b>unsw_nb15_features (61 sütun, Parquet)</div>'
+                    '<div><b>ALİ · MAKİNE ÖĞRENMESİ</b>100k · 1M · 5M setleri (62 sütun, Parquet)</div>'
+                    '<div><b>BURHAN · MİMARİ</b>unsw_nb15_clean CSV & Parquet (49 sütun)</div>'
                     '</div>', unsafe_allow_html=True)
     with sag:
-        _neden("Neden önce veri hazırlığı?",
-               "Ekipteki herkes aynı veriyi okuyacak; temizliği bir kez ve tek yerde yapmazsak her bölüm farklı "
-               f"sayılarla çalışır. Veri {_g(ham_satir, _n) or YOK} satır olduğu için bu işi Spark ile yaptım; "
-               "aynı kod kümede de değişmeden çalışır.")
-    zaman = None
-    if gun is not None:
-        t0 = pd.to_datetime(temiz["t0"], unit="s", utc=True).strftime("%d.%m.%Y")
-        t1 = pd.to_datetime(temiz["t1"], unit="s", utc=True).strftime("%d.%m.%Y")
-        zaman = f"{t0} → {t1}"
+        _neden("Neden tek merkezde PySpark ile hazırladım?",
+               "Analiz, model ve mimari bölümlerinin birebir aynı kayıtlarla çalışması için temizlik tek yerde yapıldı. "
+               f"{_g(ham_satir, _n) or YOK} ham satır ve 5 milyonluk ölçek seti PySpark ile işlendi.")
+    gun_df = V.get("gun")
+    if gun_df is not None and not gun_df.empty:
+        k_gun = (f"{len(gun_df)} gün", "22 Oca · 23 Oca · 18 Şub 2015")
+    else:
+        zaman = None
+        if gun is not None:
+            t0 = pd.to_datetime(temiz["t0"], unit="s", utc=True).strftime("%d.%m.%Y")
+            t1 = pd.to_datetime(temiz["t1"], unit="s", utc=True).strftime("%d.%m.%Y")
+            zaman = f"{t0} → {t1}"
+        k_gun = (_g(gun, lambda x: f"{_d(x, 0)} gün"), zaman)
+    sutun_alt = f"temiz 49 → özellikli {ek[0] + ek[1]} → deney {ek[0] + ek[1] + 1}" if ek else "features.csv alan sayısı"
     _sayilar([
-        ("Ham kayıt (satır)", _g(ham_satir, _n), "4 CSV dosyası"),
-        ("Sütun", _g(sutun, _n), "features.csv'deki alan sayısı"),
+        ("Ham kayıt (satır)", _g(ham_satir, _n), "4 CSV dosyası toplamı"),
+        ("Sütun sayısı", _g(sutun, _n), sutun_alt),
         ("Ham boyut", _g(V["ham_mb"], _m, 0), "4 CSV, diskte"),
-        ("Zaman aralığı", _g(gun, lambda x: f"{_d(x, 0)} gün"), zaman),
-        ("Spark: oku + say", _g(_olc(V, "ham_csv_okuma_count"), _s), f"{sinif or YOK} sınıf (Normal + saldırılar)"),
-    ], "kalite_once_sonra.csv · kubra_olcumler.csv · data/raw · data/parquet")
+        ("Kayıt günleri", *k_gun),
+        ("Spark: oku + say", _g(_olc(V, "ham_csv_okuma_count"), _s), f"{sinif or YOK} sınıf (Normal + 9 saldırı)"),
+    ], "kalite_once_sonra.csv · sutun_envanteri.csv · kayit_gunleri.csv")
 
 
 def _ham_tablo(df: pd.DataFrame, adlar, sema: bool):
@@ -1142,7 +1190,7 @@ def adim_ham(proje: Path, V: dict):
     hatali = _kal(V, "hatali_tip")
     infer = _fmt(V, "CSV", "inferSchema_okuma_sn")
     adlar = V["sutunlar"]
-    _baslik("Ham log böyle görünüyor: başlık yok, sadece virgüllü değerler")
+    _baslik("Ham CSV yapısı: başlık satırı yok, 49 alan virgülle ayrılmış")
     _serit(("SORUN", "Dosyalarda başlık satırı yok; 49 alandan hangisinin IP, hangisinin saldırı etiketi "
                      "olduğu belli değil."),
            ("NE YAPTIM", "<code>features.csv</code>'den açık şema kurdum: önce her alanı metin okudum, sonra "
@@ -1324,9 +1372,9 @@ def _igne_cizimi(dag: pd.DataFrame):
             f'<span><i style="background:{VURGU}"></i>saldırı ({saldiri})</span>'
             f'<span>1 nokta ≈ {_n(toplam / N)} kayıt</span></div>'
             f'<div class="iz">{noktalar}</div>'
-            f'<div class="ara" style="{ara}">Bu {saldiri} iğneyi samanlıktan çıkarıp türüne göre dizersek:</div>'
+            f'<div class="ara" style="{ara}">1.000 noktadaki {saldiri} saldırı kaydının 9 türe dağılımı:</div>'
             f'{turler}'
-            f'<div class="k-win" style="{son};margin-top:10px">Saldırı kayıtlarının %{_d(pay3, 0)}\'i yalnız 3 türde: '
+            f'<div class="k-win" style="{son};margin-top:10px">Saldırı kayıtlarının %{_ekli(_d(pay3, 0))} yalnız 3 türde: '
             f'{", ".join(ilk3["attack_cat"])}</div>'
             '<div class="k-cap" style="margin-top:6px">Oranlar gerçek, ızgaradaki yerler temsili · bir türün üstüne '
             'gel, ızgarada nerede olduğu görünsün</div></div>')
@@ -1418,7 +1466,7 @@ def _huni(once, sonra, tekrar, bos, hatali):
             f'<div class="b temiz" style="animation:k-hdar {T}s ease-in-out {BIR}">Temiz veri'
             f'<span>{inen} satır</span></div>'
             f'<div class="son" style="{son}">'
-            f'ham verinin %{_d(oran)}\'i kaldı</div></div>')
+            f'ham verinin %{_ekli(_d(oran))} kaldı</div></div>')
 
 
 def _pencere_cizimi():
@@ -1521,8 +1569,8 @@ def adim_temizlik(proje: Path, V: dict):
     once, sonra = _kal(V, "satir"), _kal(V, "satir", "sonra")
     tekrar, bos, hatali = _kal(V, "tekrar_eden_satir"), _kal(V, "eksik_hucre"), _kal(V, "hatali_tip")
     oran = 100 * tekrar / once if once and tekrar is not None else None
-    _baslik("Veri kirli geldi: tekrarlar, boşluklar, yazım farkları")
-    _serit(("SORUN", f"Satırların %{_g(oran, _d) or YOK}'i birebir tekrar, {_g(bos, lambda x: _d(x / 1e6))} "
+    _baslik("Veri temizliği: tekrarlar silindi, boş hücreler ve sınıf yazımları düzeltildi")
+    _serit(("SORUN", f"Satırların %{_ekli(_g(oran, _d) or YOK)} birebir tekrar, {_g(bos, lambda x: _d(x / 1e6))} "
                      "milyon hücre boş, aynı sınıf farklı yazılmış."),
            ("NE YAPTIM", "Tekrarları sildim, boşlukları doldurdum, sınıf adlarını tek yazıma indirdim; her "
                          "kontrolü önce ve sonra ölçtüm."))
@@ -1599,7 +1647,7 @@ def adim_temizlik(proje: Path, V: dict):
         _kod(KOD_TEMIZLIK)
     _sayilar([
         ("Temiz satır", _g(sonra, _n), f"önce {_g(once, _n) or YOK}"),
-        ("Silinen tekrar", _g(tekrar, _n), f"satırların %{_g(oran, _d) or YOK}'i"),
+        ("Silinen tekrar", _g(tekrar, _n), f"satırların %{_ekli(_g(oran, _d) or YOK)}"),
         ("Doldurulan boş hücre", _g(bos, _n), "sonra: 0"),
         ("Düzeltilen tip", _g(hatali, _n), "sonra: 0"),
         ("Spark: temizlik", _g(_olc(V, "temizlik_count"), _s), "temizle + count"),
@@ -1611,12 +1659,13 @@ def adim_dagilim(proje: Path, V: dict):
     top, nrm = _normal(V)
     yuzde = 100 * nrm / top if top else None
     mn = dag.loc[dag["count"].idxmin()] if dag is not None else None
-    _baslik(f"Trafiğin %{_g(yuzde, _d) or YOK}'i normal: saldırılar samanlıkta iğne")
-    _serit(("SORUN", "Model hangi sınıfı ne kadar görecek? Az görülen sınıfı öğrenmek zordur."),
-           ("NE YAPTIM", 'Temiz veride her sınıfı saydım: <code>groupBy("attack_cat").count()</code>.'))
+    sal_yuzde = 100 - yuzde if yuzde is not None else None
+    _baslik(f"Sınıf dağılımı: %{_g(yuzde, _d, 2) or YOK} Normal, %{_g(sal_yuzde, _d, 2) or YOK} Saldırı")
+    _serit(("SORUN", "2.059.414 temiz kaydın yalnızca 99.643 tanesi (%4,84) saldırı; Worms sınıfında sadece 171 kayıt var."),
+           ("NE YAPTIM", '10 sınıfın dağılımını <code>groupBy("attack_cat").count()</code> ile çıkardım ve model bölümü için dengesizlik oranını (11.461 kat) raporladım.'))
     sol, sag = _govde()
     with sol:
-        t0, t1 = st.tabs(["Samanlıkta iğne", "Sınıf sayıları (grafik)"])
+        t0, t1 = st.tabs(["1.000 nokta görünümü", "Sınıf sayıları (grafik)"])
         with t0:
             if dag is None:
                 _yok("sinif_dagilimi.csv")
@@ -1756,10 +1805,11 @@ def adim_format(proje: Path, V: dict):
     pq_hizli = q_csv is not None and q_pq is not None and q_pq < q_csv
     l_csv, l_pq = _disk(V, "linux_diski", "CSV"), _disk(V, "linux_diski", "Parquet")
     temiz = _pq(proje, "unsw_nb15_clean")
-    _baslik("Aynı veri, iki format: CSV mi Parquet mi?")
-    _serit(("SORUN", "Ekip aynı veriyi defalarca okuyacak: hangi format daha az yer kaplar, daha hızlı cevap verir?"),
-           ("NE YAPTIM", "Temiz veriyi iki formatta yazdım; boyutu ve okuma sürelerini Spark'ta 3 tekrarla ölçtüm "
-                         "(Burhan ile ortak)."))
+    _baslik("Format karşılaştırması: aynı 2.059.414 kayıt CSV ve Parquet olarak ölçüldü")
+    _serit(("SORUN", f"Aynı temiz veri CSV'de {_g(csv_mb, _m, 0) or YOK}, Parquet'te {_g(pq_mb, _m, 0) or YOK} yer kaplıyor; "
+                     "okuma süresi de formata ve diske göre değişiyor."),
+           ("NE YAPTIM", "Temiz veriyi iki formatta yazdım; 3 senaryonun süresini Spark'ta 3 tekrarla, ayrıca Linux ve "
+                         "Windows diskinde ölçtüm (Burhan ile ortak)."))
     sol, sag = _govde()
     with sol:
         t1, t2, t3 = st.tabs(["Nasıl saklar?", "▶ Canlı yarış", "Spark ölçümü"])
@@ -1915,8 +1965,10 @@ def adim_boyut(proje: Path, V: dict):
                     katman += alt.Chart(p_).mark_text(fontSize=17, fontWeight="bold", align=hiza, color=renk).encode(
                         y=y_set, x=alt.X("x:Q", stack=None), text="t:N")
                 _grafik("k_gry_boy", katman.properties(height=250).configure(background="#FFFFFF"), width="stretch")
-                st.markdown('<div class="k-note"><b>Sınırlama:</b> 5M seti sistemin <b>ölçeklenebilirliğini</b> '
-                            '(süre, bellek) ölçmek içindir; modelin yeni saldırıları tanıyıp tanımadığını değil.</div>',
+                st.markdown('<div class="k-note"><b>Sınırlama ve sıkıştırma bulgusu:</b> 5M seti yalnız <b>süre ve bellek ölçeklenmesini</b> '
+                            'ölçmek içindir; model doğruluğu gerçek veride değerlendirilir. Satır başına Parquet boyutu 1M gerçek sette '
+                            '<b>111 bayt</b> iken 5M sentetik sette <b>129 bayt</b> (+%16): eklenen ±%1 gürültü ve zaman kaydırması tekrar '
+                            'eden değer dizilerini bozduğu için sıkıştırma oranı düşer.</div>',
                             unsafe_allow_html=True)
             with t2:
                 yollar = {r["set"].replace("_SENTETIK", " (sentetik)"): r["klasor"] for _, r in b.iterrows()}
@@ -1972,20 +2024,47 @@ def _ozellik_ipucu_css() -> str:
             ' padding:10px 14px; border-radius:10px; pointer-events:none; }' + "".join(kurallar) + "</style>")
 
 
+def _sutunlar_html(V: dict) -> str:
+    """49 -> 61 -> 62 sütun envanteri ve her yeni sütunun veriden ölçülmüş kanıtı (yeni_sutunlar.csv)."""
+    env, yeni = V.get("env"), V.get("yeni")
+    if env is None or yeni is None:
+        return (f'<div class="k-note"><b>sutun_envanteri.csv / yeni_sutunlar.csv</b> bu bilgisayarda bulunamadı; '
+                f'bu kısım {YOK}. <code>01_veri_hazirlama.ipynb</code> Bölüm 12\'yi çalıştırın.</div>')
+    ust = "".join(f'<tr><td>{html.escape(str(r["veri"]))}</td><td class="num b">{int(r["sutun"])}</td>'
+                  f'<td class="num">{"+" + str(int(r["eklenen"])) if r["eklenen"] else "—"}</td></tr>'
+                  for _, r in env.iterrows())
+    govde = ""
+    for _, r in yeni.iterrows():
+        evet = str(r["modelde"]).startswith("evet")
+        govde += (f'<tr><td><code>{html.escape(str(r["sutun"]))}</code></td><td>{html.escape(str(r["tur"]))}</td>'
+                  f'<td>{html.escape(str(r["nasil"]))}</td><td>{html.escape(str(r["kanit"]))}</td>'
+                  f'<td class="{"g" if evet else ""}">{html.escape(str(r["modelde"]))}</td></tr>')
+    return ('<table class="k-tbl k-yeni"><tr><th>Veri sürümü</th><th style="text-align:right">Sütun</th>'
+            '<th style="text-align:right">Eklenen</th></tr>' + ust + '</table>'
+            '<div class="k-alt2">Eklenen 12 sütun: ne hesaplandı, veride ne ölçüldü, modele girdi mi?</div>'
+            '<table class="k-tbl k-yeni"><tr><th>Sütun</th><th>Tür</th><th>Nasıl hesaplandı</th>'
+            '<th>Veriden ölçülen</th><th>Modelde?</th></tr>' + govde + '</table>'
+            '<div class="k-cap" style="margin-top:6px">Kaynak: sutun_envanteri.csv · yeni_sutunlar.csv (notebook Bölüm 12). '
+            'Ortalama ve ortanca tüm 2.059.414 satır üzerinden.</div>')
+
+
 def adim_ozellik(proje: Path, V: dict):
     oz, tablo = V["oz"], V["tablo"]
     ozpq = _pq(proje, "unsw_nb15_features")
-    _baslik("Tek satır masum görünür, davranış ele verir")
-    _serit(("SORUN", "Tek bir bağlantı kaydı zararsız görünebilir. Saldırı çoğu zaman <b>davranışta</b> görülür: "
-                     "kısa sürede çok bağlantı, tek yönlü trafik."),
-           ("NE YAPTIM", "Her kaynak IP için <b>1 dakikalık pencerede</b> bağlantı ve farklı port sayısını "
-                         "hesapladım, bayt oranlarını ekledim."))
+    _baslik("12 yeni sütun: 4 zaman, 4 satır bazlı, 3 dakika penceresi, 1 takip")
+    _serit(("SORUN", "49 ham sütun her bağlantıyı tek başına anlatıyor; aynı IP'nin o dakikadaki toplam davranışı "
+                     "hiçbir sütunda yok."),
+           ("NE YAPTIM", "Her kaynak IP için <b>1 dakikalık pencerede</b> bağlantı, farklı port ve farklı hedef sayısını "
+                         "hesapladım; bayt/paket oranları ve port sınıfını ekledim. Her sütunun saldırı türlerine göre nasıl değiştiğini veriden ölçtüm."))
     if oz is None:
         return _yok("ozellik_sinif_ortalamalari.csv")
     secenek = list(OZELLIK_TR)
     sol, sag = _govde()
     with sol:
-        t0, t1, t2 = st.tabs(["Nasıl hesaplanır?", "Sınıflara göre ortalama", "Normal ile karşılaştır"])
+        tS, t0, t1, t2 = st.tabs(["Sütunlar: 49 → 61", "Nasıl hesaplanır?", "Sınıflara göre ortalama",
+                                  "Normal ile karşılaştır"])
+        with tS:
+            st.markdown(_sutunlar_html(V), unsafe_allow_html=True)
         with t0:
             _pencere_cizimi()
         with t1:
@@ -2055,8 +2134,9 @@ def adim_ozellik(proje: Path, V: dict):
                         'birkaç çok büyük değerden etkilenmez.</div>', unsafe_allow_html=True)
     with sag:
         _neden("Neden 1 dakikalık pencere?",
-               "Tek bağlantı kaydı zararsız görünebilir; tarama ve flood saldırıları kısa sürede çok sayıda bağlantı "
-               "açmasıyla belli olur. Bu yüzden her kaynak IP için dakika dakika sayım yaptım.")
+               "Veri 1.441 farklı dakikaya yayılıyor; her kaynak IP için aynı dakikadaki kayıtlar birlikte sayılıyor. "
+               "UNSW-NB15'in kendi ct_* sayaçları ise 'son 100 bağlantı' penceresi kullanıyor. Pencere uzunluğu olarak "
+               "yalnız 1 dakikayı denedim; 5 ve 10 dakikalık pencereleri ölçmedim.")
         if tablo is not None:
             t = tablo[tablo["ozellik"].str.strip() == st.session_state.get("k_oz", secenek[0])]
             if not t.empty:
@@ -2120,9 +2200,9 @@ def adim_ozet(proje: Path, V: dict):
     elif q_csv is not None and q_pq is not None:
         hiz += (" Spark'ta 2 sütunlu sorgu da Parquet'te hızlı." if q_pq < q_csv
                 else " Sorgu hızında Parquet avantajı ölçümümüzde görülmedi.")
-    _serit(("HIZ İÇİN", hiz),
-           ("DOĞRULUK İÇİN", "Tekrarlar silinmeseydi model başarısı yapay olarak şişerdi. Dengesizlik, accuracy "
-                             "yerine Precision / Recall / F1 gerektiğini gösteriyor."))
+    dog = ("480.633 birebir tekrar silindi; silinmeseydi aynı akışın kopyaları rastgele bölmede hem eğitime hem teste "
+           "düşebilirdi. Saldırı oranı %4,84 olduğu için accuracy yerine Precision / Recall / F1 kullanılıyor.")
+    _serit(("HIZ İÇİN", hiz), ("DOĞRULUK İÇİN", dog))
     sol, sag = _govde()
     with sol:
         st.markdown('<div class="k-alt">Baştan sona veri hattı</div>', unsafe_allow_html=True)
@@ -2135,9 +2215,9 @@ def adim_ozet(proje: Path, V: dict):
         else:
             _yok("docs/results çıktıları")
     with sag:
-        _neden("Neden önce veri?",
-               "Analiz ve model, verinin kalitesi kadar iyi olabilir: tekrarlı ve kirli veri hem hızı hem doğruluğu "
-               "bozar. Bu yüzden ekibin bütün işi bu temiz Parquet ve deney setleri üzerine kurulu.")
+        _neden("Neden temizliği tek yerde yaptım?",
+               "Fetih, Ali ve Burhan aynı kayıtları okuyor: 61 sütunlu özellikli veri (2.059.414 satır) ve 62 sütunlu "
+               "100k / 1M / 5M setleri. Temizlik bir kez yapıldığı için üç bölümün satır sayıları aynı.")
         with st.expander("Kaynakça (APA)"):
             st.markdown('Moustafa, N., & Slay, J. (2015). UNSW-NB15: A comprehensive data set for network intrusion '
                         'detection systems. *MilCIS*, IEEE.\n\nMoustafa, N., & Slay, J. (2016). The evaluation of '
