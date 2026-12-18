@@ -153,6 +153,17 @@ with st.sidebar:
         ],
     )
 
+    # Projeksiyon icin tum sekmelerin ana icerigini birlikte buyutur (grafikler dahil)
+    YAZI_OLCEK = {"Normal": 1.0, "Büyük": 1.15, "Projeksiyon": 1.3}
+    yazi = st.segmented_control(
+        "Yazı boyutu", list(YAZI_OLCEK), default="Normal", key="yazi_boyutu"
+    ) or "Normal"
+    st.markdown(
+        f"<style>[data-testid='stMainBlockContainer'] {{ zoom: {YAZI_OLCEK[yazi]}; }}"
+        "[data-testid='stMain'] { overflow-x: hidden; }</style>",
+        unsafe_allow_html=True,
+    )
+
     st.divider()
     st.markdown("**Araştırma Sorusu**")
     st.caption("*Güvenlik analitiğinde hız mı, doğruluk mu daha kritik?*")
